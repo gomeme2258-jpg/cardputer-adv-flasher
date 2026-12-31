@@ -1,5 +1,16 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.16 — BLE spam actually transmits (continuous advertising) + TX indicator
+- Spam reached the run screen (no crash) but phones saw nothing. Cause: the per-tick loop stopped
+  and restarted advertising every 80 ms with two ~40 ms blocking waits, so the advert was on air
+  almost never (tiny duty cycle) -> phones never caught it.
+- Fix: keep advertising CONTINUOUS. Each tick only swaps the raw adv data (takes effect live while
+  advertising); the MAC is rotated every 16 packets (the only time a brief stop is needed). The GAP
+  handler now starts advertising only if not already advertising.
+- The run screen now shows "TX" next to the packet count when the radio is actually advertising
+  ("--" if not), so transmit state is visible. Payload format verified (Apple ProximityPair).
+- Boot/crash screens show r16. Bruce unchanged (r8).
+
 ## v3.15 — spam runs with NO new task (the real fix) + version is now on screen
 - The crash (PC=40375c75 -> assert portVALID_STACK_MEM in xTaskCreateStaticPinnedToCore) is the
   spam transmit thread's stack allocation failing after the radio fragments the heap. v3.14 tried

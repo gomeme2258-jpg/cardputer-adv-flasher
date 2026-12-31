@@ -49,7 +49,7 @@ index aa4f382..ab534d3 100644
      scene_manager_next_scene(app->scene_manager, BleSpamSceneMain);
      view_dispatcher_run(app->view_dispatcher);
 diff --git a/applications/main/ble_spam/ble_spam_hal.c b/applications/main/ble_spam/ble_spam_hal.c
-index b78631e..5150efe 100644
+index b78631e..940d4d9 100644
 --- a/applications/main/ble_spam/ble_spam_hal.c
 +++ b/applications/main/ble_spam/ble_spam_hal.c
 @@ -1,6 +1,7 @@
@@ -60,7 +60,18 @@ index b78631e..5150efe 100644
  #include <esp_bt_main.h>
  #include <esp_gap_ble_api.h>
  #include <esp_log.h>
-@@ -51,6 +52,21 @@ static void spam_gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
+@@ -29,7 +30,9 @@ static void spam_gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
+     case ESP_GAP_BLE_ADV_DATA_RAW_SET_COMPLETE_EVT:
+         s_adv_configured = true;
+         if(param->adv_data_raw_cmpl.status == ESP_BT_STATUS_SUCCESS) {
+-            esp_ble_gap_start_advertising(&s_adv_params);
++            /* Start only if not already advertising; while advertising the new raw
++             * data takes effect live, so we must NOT stop/restart every packet. */
++            if(!s_advertising) esp_ble_gap_start_advertising(&s_adv_params);
+         } else {
+             ESP_LOGW(TAG, "adv data set failed: %d", param->adv_data_raw_cmpl.status);
+         }
+@@ -51,6 +54,22 @@ static void spam_gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
      }
  }
  
@@ -78,11 +89,12 @@ index b78631e..5150efe 100644
 +static size_t s_last_free = 0, s_last_largest = 0;
 +size_t ble_spam_hal_last_free_heap(void) { return s_last_free; }
 +size_t ble_spam_hal_last_largest_block(void) { return s_last_largest; }
++bool ble_spam_hal_is_advertising(void) { return s_advertising; }
 +
  bool ble_spam_hal_start(void) {
      ESP_LOGI(TAG, "Starting BLE spam HAL...");
  
-@@ -60,6 +76,17 @@ bool ble_spam_hal_start(void) {
+@@ -60,6 +79,17 @@ bool ble_spam_hal_start(void) {
      furi_record_close(RECORD_BT);
      furi_delay_ms(100);
  
@@ -101,7 +113,7 @@ index b78631e..5150efe 100644
      esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
      esp_err_t err = esp_bt_controller_init(&bt_cfg);
 diff --git a/applications/main/ble_spam/ble_spam_hal.h b/applications/main/ble_spam/ble_spam_hal.h
-index 416ed3d..61420ae 100644
+index 416ed3d..063cd6c 100644
 --- a/applications/main/ble_spam/ble_spam_hal.h
 +++ b/applications/main/ble_spam/ble_spam_hal.h
 @@ -1,4 +1,5 @@
@@ -110,12 +122,13 @@ index 416ed3d..61420ae 100644
  
  #include <stdbool.h>
  #include <stdint.h>
-@@ -6,6 +7,8 @@
+@@ -6,6 +7,9 @@
  /** Stop btshim, init BLE controller + Bluedroid for raw advertising.
   *  @return true on success */
  bool ble_spam_hal_start(void);
 +size_t ble_spam_hal_last_free_heap(void);
 +size_t ble_spam_hal_last_largest_block(void);
++bool ble_spam_hal_is_advertising(void);
  
  /** Stop BLE spam advertising, deinit stack, restart btshim. */
  void ble_spam_hal_stop(void);
@@ -177,7 +190,7 @@ index d4384d7..4d25b66 100644
  #define BLE_WALK_MAX_CHARS      32
  #define BLE_WALK_MAX_VALUE_LEN  128
 diff --git a/applications/main/ble_spam/scenes/scene_running.c b/applications/main/ble_spam/scenes/scene_running.c
-index 8be76e8..5444dbb 100644
+index 8be76e8..befce1f 100644
 --- a/applications/main/ble_spam/scenes/scene_running.c
 +++ b/applications/main/ble_spam/scenes/scene_running.c
 @@ -25,7 +25,10 @@ static const char* attack_short_names[] = {
@@ -192,19 +205,28 @@ index 8be76e8..5444dbb 100644
  
  static uint8_t build_next_payload(BleSpamApp* app, uint8_t* buf) {
      uint8_t len = 0;
-@@ -120,36 +123,19 @@ static uint8_t build_next_payload(BleSpamApp* app, uint8_t* buf) {
+@@ -120,36 +123,21 @@ static uint8_t build_next_payload(BleSpamApp* app, uint8_t* buf) {
      return len;
  }
  
 -static int32_t spam_thread_fn(void* arg) {
 -    BleSpamApp* app = arg;
 -    ESP_LOGI(TAG, "Spam thread started (attack=%d)", app->attack_type);
--
++/* One advertising cycle. Called from the scene tick while running. Advertising is
++ * kept CONTINUOUS (high duty cycle so phones actually catch it); only the payload
++ * changes each cycle, and the MAC is rotated every 16 packets (iOS/Android dedupe
++ * identical source addresses) which needs a brief stop so the address can change. */
++static void spam_one_cycle(BleSpamApp* app) {
++    uint8_t payload[31];
++    uint8_t len = build_next_payload(app, payload);
++    if(len == 0) return;
+ 
 -    while(app->running) {
--        ble_spam_hal_stop_adv();
++    if((app->packet_count & 0x0F) == 0) {
+         ble_spam_hal_stop_adv();
 -        // Rotate MAC per packet — iOS/Android dedupe identical source addresses,
 -        // so without this the popup only ever shows once per stack boot.
--        ble_spam_hal_set_random_addr();
+         ble_spam_hal_set_random_addr();
 -
 -        uint8_t payload[31];
 -        uint8_t len = build_next_payload(app, payload);
@@ -221,27 +243,17 @@ index 8be76e8..5444dbb 100644
 -        }
 -
 -        furi_delay_ms(app->delay_ms);
--    }
+     }
 -
-+/* One advertising cycle. Called from the scene tick while running. */
-+static void spam_one_cycle(BleSpamApp* app) {
-     ble_spam_hal_stop_adv();
+-    ble_spam_hal_stop_adv();
 -    ESP_LOGI(TAG, "Spam thread stopped, %lu packets", (unsigned long)app->packet_count);
 -    return 0;
-+    // Rotate MAC per packet — iOS/Android dedupe identical source addresses.
-+    ble_spam_hal_set_random_addr();
-+
-+    uint8_t payload[31];
-+    uint8_t len = build_next_payload(app, payload);
-+    if(len > 0) {
-+        bool ok = ble_spam_hal_set_adv_data(payload, len);
-+        (void)ok;
-+        app->packet_count++;
-+    }
++    ble_spam_hal_set_adv_data(payload, len);
++    app->packet_count++;
  }
  
  void ble_spam_scene_running_on_enter(void* context) {
-@@ -163,7 +149,19 @@ void ble_spam_scene_running_on_enter(void* context) {
+@@ -163,7 +151,19 @@ void ble_spam_scene_running_on_enter(void* context) {
  
      if(!ble_spam_hal_start()) {
          ESP_LOGE(TAG, "BLE HAL init failed");
@@ -262,7 +274,7 @@ index 8be76e8..5444dbb 100644
          return;
      }
  
-@@ -187,19 +185,9 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
+@@ -187,19 +187,9 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
          if(event.event == BleSpamCustomEventToggle) {
              if(!app->running) {
                  app->running = true;
@@ -283,7 +295,7 @@ index 8be76e8..5444dbb 100644
              }
              consumed = true;
          } else if(event.event == BleSpamCustomEventSpeedUp) {
-@@ -220,6 +208,7 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
+@@ -220,10 +210,12 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
              consumed = true;
          }
      } else if(event.type == SceneManagerEventTypeTick) {
@@ -291,7 +303,12 @@ index 8be76e8..5444dbb 100644
          BleSpamRunningModel* model = view_get_model(app->view_running);
          model->packet_count = app->packet_count;
          model->delay_ms = app->delay_ms;
-@@ -235,14 +224,6 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
+         model->running = app->running;
++        model->tx_on = app->running && ble_spam_hal_is_advertising();
+         strncpy(model->device_name, app->current_device, sizeof(model->device_name) - 1);
+         model->device_name[sizeof(model->device_name) - 1] = '\0';
+         view_commit_model(app->view_running, true);
+@@ -235,14 +227,6 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
  void ble_spam_scene_running_on_exit(void* context) {
      BleSpamApp* app = context;
  
@@ -307,6 +324,32 @@ index 8be76e8..5444dbb 100644
 +    app->running = false;
      ble_spam_hal_stop();
  }
+diff --git a/applications/main/ble_spam/views/ble_spam_view.c b/applications/main/ble_spam/views/ble_spam_view.c
+index 6e674e2..2afe9d4 100644
+--- a/applications/main/ble_spam/views/ble_spam_view.c
++++ b/applications/main/ble_spam/views/ble_spam_view.c
+@@ -21,7 +21,8 @@ static void ble_spam_view_draw_callback(Canvas* canvas, void* _model) {
+     snprintf(buf, sizeof(buf), "Device: %.22s", dev);
+     canvas_draw_str(canvas, 2, 24, buf);
+ 
+-    snprintf(buf, sizeof(buf), "Packets: %lu", (unsigned long)model->packet_count);
++    snprintf(buf, sizeof(buf), "Packets: %lu  %s", (unsigned long)model->packet_count,
++             model->tx_on ? "TX" : "--");
+     canvas_draw_str(canvas, 2, 34, buf);
+ 
+     snprintf(buf, sizeof(buf), "Speed: %lums", (unsigned long)model->delay_ms);
+diff --git a/applications/main/ble_spam/views/ble_spam_view.h b/applications/main/ble_spam/views/ble_spam_view.h
+index 0059b24..560954c 100644
+--- a/applications/main/ble_spam/views/ble_spam_view.h
++++ b/applications/main/ble_spam/views/ble_spam_view.h
+@@ -9,6 +9,7 @@ typedef struct {
+     uint32_t packet_count;
+     uint32_t delay_ms;
+     bool running;
++    bool tx_on;
+ } BleSpamRunningModel;
+ 
+ View* ble_spam_view_alloc(void);
 diff --git a/applications/main/ble_spam/views/race_detector_view.h b/applications/main/ble_spam/views/race_detector_view.h
 index e9ed827..b72b55a 100644
 --- a/applications/main/ble_spam/views/race_detector_view.h
@@ -1108,7 +1151,7 @@ index bc9158a..af02154 100644
 +#endif
 diff --git a/main/boot_picker.c b/main/boot_picker.c
 new file mode 100644
-index 0000000..9dfcdce
+index 0000000..ba129e7
 --- /dev/null
 +++ b/main/boot_picker.c
 @@ -0,0 +1,425 @@
@@ -1157,7 +1200,7 @@ index 0000000..9dfcdce
 +#define WINDOW_MS 3500
 +#include <esp_core_dump.h>
 +#define TAG "BootPicker"
-+#define FW_REV "r15"
++#define FW_REV "r16"
 +
 +/* Minimal 5x7 font: only the glyphs this screen prints. Column-major, LSB=top. */
 +typedef struct {
