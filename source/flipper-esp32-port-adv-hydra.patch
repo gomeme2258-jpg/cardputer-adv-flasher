@@ -40,7 +40,7 @@ index aa4f382..c4c75f3 100644
      scene_manager_next_scene(app->scene_manager, BleSpamSceneMain);
      view_dispatcher_run(app->view_dispatcher);
 diff --git a/applications/main/ble_spam/ble_spam_hal.c b/applications/main/ble_spam/ble_spam_hal.c
-index b78631e..1e3fa3e 100644
+index b78631e..5150efe 100644
 --- a/applications/main/ble_spam/ble_spam_hal.c
 +++ b/applications/main/ble_spam/ble_spam_hal.c
 @@ -1,6 +1,7 @@
@@ -51,7 +51,7 @@ index b78631e..1e3fa3e 100644
  #include <esp_bt_main.h>
  #include <esp_gap_ble_api.h>
  #include <esp_log.h>
-@@ -51,6 +52,13 @@ static void spam_gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
+@@ -51,6 +52,21 @@ static void spam_gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
      }
  }
  
@@ -59,19 +59,28 @@ index b78631e..1e3fa3e 100644
 + * internal heap. On a no-PSRAM board, if it is not there, the controller's own
 + * allocations abort (reboot) instead of returning an error. Refuse up front with
 + * a clean false so the app shows a message and returns to the menu. */
-+#define BLE_SPAM_MIN_LARGEST_BLOCK (34 * 1024)
-+#define BLE_SPAM_MIN_FREE_HEAP (70 * 1024)
++/* With the shrunk BLE controller (3 act / 2 ACL, small adv buffers) the biggest
++ * single controller allocation is ~26 KB, so require a 28 KB contiguous block and
++ * 58 KB total. Below that the controller would abort (reboot); back out instead. */
++#define BLE_SPAM_MIN_LARGEST_BLOCK (28 * 1024)
++#define BLE_SPAM_MIN_FREE_HEAP (58 * 1024)
++
++/* Last pre-flight heap reading, so the UI can show why a start was refused. */
++static size_t s_last_free = 0, s_last_largest = 0;
++size_t ble_spam_hal_last_free_heap(void) { return s_last_free; }
++size_t ble_spam_hal_last_largest_block(void) { return s_last_largest; }
 +
  bool ble_spam_hal_start(void) {
      ESP_LOGI(TAG, "Starting BLE spam HAL...");
  
-@@ -60,6 +68,16 @@ bool ble_spam_hal_start(void) {
+@@ -60,6 +76,17 @@ bool ble_spam_hal_start(void) {
      furi_record_close(RECORD_BT);
      furi_delay_ms(100);
  
 +    // Memory pre-flight: bail cleanly rather than let the BT controller abort.
-+    size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
-+    size_t freeheap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
++    s_last_largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
++    s_last_free = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
++    size_t largest = s_last_largest, freeheap = s_last_free;
 +    ESP_LOGI(TAG, "pre-BT heap: free=%u largest=%u", (unsigned)freeheap, (unsigned)largest);
 +    if(largest < BLE_SPAM_MIN_LARGEST_BLOCK || freeheap < BLE_SPAM_MIN_FREE_HEAP) {
 +        ESP_LOGE(TAG, "not enough memory for BLE (free=%u largest=%u), aborting start",
@@ -82,6 +91,25 @@ index b78631e..1e3fa3e 100644
      // Init BLE controller
      esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
      esp_err_t err = esp_bt_controller_init(&bt_cfg);
+diff --git a/applications/main/ble_spam/ble_spam_hal.h b/applications/main/ble_spam/ble_spam_hal.h
+index 416ed3d..61420ae 100644
+--- a/applications/main/ble_spam/ble_spam_hal.h
++++ b/applications/main/ble_spam/ble_spam_hal.h
+@@ -1,4 +1,5 @@
+ #pragma once
++#include <stddef.h>
+ 
+ #include <stdbool.h>
+ #include <stdint.h>
+@@ -6,6 +7,8 @@
+ /** Stop btshim, init BLE controller + Bluedroid for raw advertising.
+  *  @return true on success */
+ bool ble_spam_hal_start(void);
++size_t ble_spam_hal_last_free_heap(void);
++size_t ble_spam_hal_last_largest_block(void);
+ 
+ /** Stop BLE spam advertising, deinit stack, restart btshim. */
+ void ble_spam_hal_stop(void);
 diff --git a/applications/main/ble_spam/ble_tracker_hal.h b/applications/main/ble_spam/ble_tracker_hal.h
 index a8ec65e..544a96b 100644
 --- a/applications/main/ble_spam/ble_tracker_hal.h
@@ -139,6 +167,31 @@ index d4384d7..4d25b66 100644
  #define BLE_WALK_MAX_SERVICES   16
  #define BLE_WALK_MAX_CHARS      32
  #define BLE_WALK_MAX_VALUE_LEN  128
+diff --git a/applications/main/ble_spam/scenes/scene_running.c b/applications/main/ble_spam/scenes/scene_running.c
+index 8be76e8..2f92655 100644
+--- a/applications/main/ble_spam/scenes/scene_running.c
++++ b/applications/main/ble_spam/scenes/scene_running.c
+@@ -163,7 +163,19 @@ void ble_spam_scene_running_on_enter(void* context) {
+ 
+     if(!ble_spam_hal_start()) {
+         ESP_LOGE(TAG, "BLE HAL init failed");
+-        scene_manager_previous_scene(app->scene_manager);
++        /* Show WHY on screen (so it is visible without a serial cable) instead of
++         * silently backing out. Reuses the running view. */
++        BleSpamRunningModel* m = view_get_model(app->view_running);
++        snprintf(m->attack_name, sizeof(m->attack_name), "Low memory");
++        snprintf(
++            m->device_name, sizeof(m->device_name), "free %uK  max %uK",
++            (unsigned)(ble_spam_hal_last_free_heap() / 1024),
++            (unsigned)(ble_spam_hal_last_largest_block() / 1024));
++        m->packet_count = 0;
++        m->delay_ms = 0;
++        m->running = false;
++        view_commit_model(app->view_running, true);
++        view_dispatcher_switch_to_view(app->view_dispatcher, BleSpamViewRunning);
+         return;
+     }
+ 
 diff --git a/applications/main/ble_spam/views/race_detector_view.h b/applications/main/ble_spam/views/race_detector_view.h
 index e9ed827..b72b55a 100644
 --- a/applications/main/ble_spam/views/race_detector_view.h

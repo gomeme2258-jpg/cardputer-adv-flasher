@@ -1,5 +1,13 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.11 — Bluetooth spam no longer reboots; shows memory when it can't start
+- No more reboot when starting a spam (v3.10 guard works). This build trims the BLE controller
+  further and lowers the start threshold (largest>=28 KB, free>=58 KB) so the spam has a real
+  chance to run on the no-PSRAM ADV.
+- When a spam still cannot start for lack of memory, the screen now shows "Low memory / free NN K
+  max NN K" instead of silently backing out — so the exact numbers are visible (photo them).
+- Bruce unchanged (r8).
+
 ## v3.10 — Flipper crash when STARTING a Bluetooth spam (going deep)
 - From the device video: Bluetooth -> Spam -> pick a payload -> reboot. Starting a spam fires
   up the full BLE radio (controller + Bluedroid) which, on the no-PSRAM ADV, aborts (reboot)
