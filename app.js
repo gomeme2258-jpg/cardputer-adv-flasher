@@ -116,7 +116,7 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
     .then((m) => {
       manifest = m;
       $("fwInfo").textContent = `${m.version} (built ${m.built}) \u00b7 Flipper ${fmtSize(m.flipper.size)} + Bruce ${fmtSize(m.bruce.size)} + IR remotes`;
-      $("mainVersion").textContent = `${m.version} \u2014 latest, built ${m.built}`;
+      $("mainVersion").textContent = `${m.version} \u2014 ${m.channel === "final" ? "final build" : "latest"}, built ${m.built}`;
       $("mainImage").textContent = `${m.full.file}, ${fmtSize(m.full.size)} at 0x0 (Flipper + boot menu, Bruce, both IR storages)`;
       $("mainSha").textContent = m.full.sha256;
       refreshButtons();

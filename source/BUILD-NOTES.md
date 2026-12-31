@@ -1,4 +1,4 @@
-# Cardputer ADV dual-boot v3.3: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
+# Cardputer ADV dual-boot v3.3 — FINAL BUILD: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
 ## Flash layout (8 MB)
 | Partition | Offset | Size | Content |

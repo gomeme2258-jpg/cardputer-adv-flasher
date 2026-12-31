@@ -7,6 +7,7 @@ def info(name, off):
 m = {
     "name": "Cardputer ADV dual-boot: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra CC1101+NRF24, IR remotes preloaded",
     "version": sys.argv[1] if len(sys.argv) > 1 else "3.3-adv-dualboot",
+    "channel": "final",
     "built": datetime.date.today().isoformat(),
     "chip": "ESP32-S3",
     "full": info("full.bin", 0),
