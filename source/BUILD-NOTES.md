@@ -1,5 +1,15 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.17 — Sub-GHz "Read" crash fixed (oversized RX buffer) + same fix for Infrared
+- Decoded from the device: Sub-GHz Read crashed at xStreamBufferGenericCreateStatic (stream_buffer.c)
+  -> assert on a NULL storage area. subghz_worker allocated sizeof(LevelDuration)*4096 = 16 KB
+  contiguous for the RX buffer; the no-PSRAM heap could not provide it, the alloc returned NULL,
+  and FreeRTOS aborted. Reduced to 1024 entries (4 KB), the size the subghz CLI already uses.
+- Infrared had the same pattern (~8 KB worker stream buffer). Reduced its RX jitter buffer to
+  512 entries (~4 KB); signal capacity (MAX_TIMINGS_AMOUNT) is unchanged. Prevents the same crash
+  on IR read.
+- Boot/crash screens show r17. Bruce unchanged (r8).
+
 ## v3.16 — BLE spam actually transmits (continuous advertising) + TX indicator
 - Spam reached the run screen (no crash) but phones saw nothing. Cause: the per-tick loop stopped
   and restarted advertising every 80 ms with two ~40 ms blocking waits, so the advert was on air

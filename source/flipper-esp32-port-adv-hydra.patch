@@ -1033,6 +1033,39 @@ index 030cfb2..e9e8205 100644
  # (wolf3d und doom stehen nicht in APPS — externer FAP-Pfad. Block bleibt für Klarheit.)
  
  EXTRA_EXT_APPS = []
+diff --git a/lib/infrared/worker/infrared_worker.c b/lib/infrared/worker/infrared_worker.c
+index b8541d2..9cd6454 100644
+--- a/lib/infrared/worker/infrared_worker.c
++++ b/lib/infrared/worker/infrared_worker.c
+@@ -239,9 +239,12 @@ InfraredWorker* infrared_worker_alloc(void) {
+ 
+     instance->thread = furi_thread_alloc_ex("InfraredWorker", 4096, NULL, instance);
+ 
+-    size_t buffer_size =
+-        MAX(sizeof(InfraredWorkerTiming) * (MAX_TIMINGS_AMOUNT + 1),
+-            sizeof(LevelDuration) * MAX_TIMINGS_AMOUNT);
++    /* ADV no-PSRAM: a ~8 KB contiguous stream buffer can fail to allocate on the
++     * fragmented heap, and furi_stream_buffer_alloc then aborts. The stream is only
++     * a real-time jitter buffer drained by the worker thread, so 512 entries (~4 KB)
++     * is plenty and allocates reliably. Signal capacity (MAX_TIMINGS_AMOUNT) is
++     * unchanged. */
++    size_t buffer_size = sizeof(InfraredWorkerTiming) * 512;
+     instance->stream = furi_stream_buffer_alloc(buffer_size, sizeof(InfraredWorkerTiming));
+     instance->infrared_decoder = infrared_alloc_decoder();
+     instance->infrared_encoder = infrared_alloc_encoder();
+diff --git a/lib/subghz/subghz_worker.c b/lib/subghz/subghz_worker.c
+index 27201d8..3f6a00d 100644
+--- a/lib/subghz/subghz_worker.c
++++ b/lib/subghz/subghz_worker.c
+@@ -90,7 +90,7 @@ SubGhzWorker* subghz_worker_alloc(void) {
+         furi_thread_alloc_ex("SubGhzWorker", 3072, subghz_worker_thread_callback, instance);
+ 
+     instance->stream =
+-        furi_stream_buffer_alloc(sizeof(LevelDuration) * 4096, sizeof(LevelDuration));
++        furi_stream_buffer_alloc(sizeof(LevelDuration) * 1024, sizeof(LevelDuration)); /* ADV no-PSRAM: 16KB->4KB so the static stream buffer actually allocates */
+ 
+     //setting default filter in us
+     instance->filter_duration = 30;
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
 index ef3f26e..df80878 100644
 --- a/main/CMakeLists.txt
@@ -1151,7 +1184,7 @@ index bc9158a..af02154 100644
 +#endif
 diff --git a/main/boot_picker.c b/main/boot_picker.c
 new file mode 100644
-index 0000000..ba129e7
+index 0000000..d69022d
 --- /dev/null
 +++ b/main/boot_picker.c
 @@ -0,0 +1,425 @@
@@ -1200,7 +1233,7 @@ index 0000000..ba129e7
 +#define WINDOW_MS 3500
 +#include <esp_core_dump.h>
 +#define TAG "BootPicker"
-+#define FW_REV "r16"
++#define FW_REV "r17"
 +
 +/* Minimal 5x7 font: only the glyphs this screen prints. Column-major, LSB=top. */
 +typedef struct {
