@@ -363,6 +363,43 @@ index e9ed827..b72b55a 100644
  #define RACE_DETECTOR_ITEMS_ON_SCREEN 4
  
  typedef enum {
+diff --git a/applications/main/subghz/scenes/subghz_scene_start.c b/applications/main/subghz/scenes/subghz_scene_start.c
+index 69b78ec..1b1a028 100644
+--- a/applications/main/subghz/scenes/subghz_scene_start.c
++++ b/applications/main/subghz/scenes/subghz_scene_start.c
+@@ -1,6 +1,8 @@
+ #include "../subghz_i.h"
+ #include "subghz_scene_start.h"
+ #include <dolphin/dolphin.h>
++#include <furi_hal_subghz.h>
++#include <dialogs/dialogs.h>
+ 
+ #include <lib/subghz/protocols/raw.h>
+ #include <storage/storage.h>
+@@ -52,6 +54,23 @@ void subghz_scene_start_on_enter(void* context) {
+     SubGhz* subghz = context;
+     if(subghz->state_notifications == SubGhzNotificationStateStarting) {
+         subghz->state_notifications = SubGhzNotificationStateIDLE;
++
++        /* Tell the user, once per open, whether the 2-in-1 CC1101 is actually
++         * detected on SPI. Silent when present; a clear hint when not. */
++        if(!furi_hal_subghz_is_connected()) {
++            DialogMessage* msg = dialog_message_alloc();
++            dialog_message_set_header(msg, "CC1101 not found", 64, 2, AlignCenter, AlignTop);
++            dialog_message_set_text(
++                msg,
++                "Check 2-in-1 wiring:\nCS 13  SCK 40  MOSI 14\nMISO 39  GDO0 5",
++                64,
++                30,
++                AlignCenter,
++                AlignCenter);
++            dialog_message_set_buttons(msg, NULL, "OK", NULL);
++            dialog_message_show(subghz->dialogs, msg);
++            dialog_message_free(msg);
++        }
+     }
+ 
+     submenu_add_item(
 diff --git a/components/btshim/bt_settings.c b/components/btshim/bt_settings.c
 index 1476d52..e1a2605 100644
 --- a/components/btshim/bt_settings.c
@@ -899,7 +936,7 @@ index 77c5bb5..7b68848 100644
  
  void furi_hal_speaker_deinit(void) {
 diff --git a/components/furi_hal/furi_hal_subghz.c b/components/furi_hal/furi_hal_subghz.c
-index 030335a..352edf9 100644
+index 030335a..8e54047 100644
 --- a/components/furi_hal/furi_hal_subghz.c
 +++ b/components/furi_hal/furi_hal_subghz.c
 @@ -476,10 +476,24 @@ void furi_hal_subghz_init(void) {
@@ -927,7 +964,23 @@ index 030335a..352edf9 100644
      furi_hal_subghz_log_probe(&probe, furi_hal_subghz.connected);
      furi_hal_subghz.state = FuriHalSubGhzStateIdle;
  
-@@ -712,7 +726,32 @@ uint32_t furi_hal_subghz_set_frequency(uint32_t value) {
+@@ -494,6 +508,15 @@ void furi_hal_subghz_init(void) {
+     }
+ }
+ 
++/* Re-probe the CC1101 over SPI; true if a valid part/version signature answers.
++ * Used by the UI to tell the user whether the 2-in-1 is actually detected. */
++bool furi_hal_subghz_is_connected(void) {
++    FuriHalSubGhzProbe probe = {0};
++    bool connected = furi_hal_subghz_probe_read(&probe, true);
++    furi_hal_subghz.connected = connected;
++    return connected;
++}
++
+ void furi_hal_subghz_sleep(void) {
+     if(furi_hal_subghz.state == FuriHalSubGhzStateInit) furi_hal_subghz_init();
+ 
+@@ -712,7 +735,32 @@ uint32_t furi_hal_subghz_set_frequency(uint32_t value) {
  }
  
  void furi_hal_subghz_set_path(FuriHalSubGhzPath path) {
@@ -961,6 +1014,20 @@ index 030335a..352edf9 100644
      BOARD_PIN_CC1101_SW0 != UINT16_MAX && BOARD_PIN_CC1101_SW1 != UINT16_MAX
      /* T-Embed CC1101 band-select RF switch:
       * SW1=H SW0=L → 315 MHz
+diff --git a/components/furi_hal/furi_hal_subghz.h b/components/furi_hal/furi_hal_subghz.h
+index 4ed12ea..8ede65b 100644
+--- a/components/furi_hal/furi_hal_subghz.h
++++ b/components/furi_hal/furi_hal_subghz.h
+@@ -31,6 +31,9 @@ typedef enum {
+ void furi_hal_subghz_set_async_mirror_pin(const GpioPin* pin);
+ const GpioPin* furi_hal_subghz_get_data_gpio(void);
+ void furi_hal_subghz_init(void);
++
++/** True if the CC1101 (2-in-1) answers on SPI with a valid signature. */
++bool furi_hal_subghz_is_connected(void);
+ void furi_hal_subghz_sleep(void);
+ void furi_hal_subghz_dump_state(void);
+ void furi_hal_subghz_load_custom_preset(const uint8_t* preset_data);
 diff --git a/components/wifi/wlan_hal.c b/components/wifi/wlan_hal.c
 index 589e67c..6455940 100644
 --- a/components/wifi/wlan_hal.c
@@ -1198,7 +1265,7 @@ index bc9158a..af02154 100644
 +#endif
 diff --git a/main/boot_picker.c b/main/boot_picker.c
 new file mode 100644
-index 0000000..6b14578
+index 0000000..61deaff
 --- /dev/null
 +++ b/main/boot_picker.c
 @@ -0,0 +1,425 @@
@@ -1247,7 +1314,7 @@ index 0000000..6b14578
 +#define WINDOW_MS 3500
 +#include <esp_core_dump.h>
 +#define TAG "BootPicker"
-+#define FW_REV "r18"
++#define FW_REV "r19"
 +
 +/* Minimal 5x7 font: only the glyphs this screen prints. Column-major, LSB=top. */
 +typedef struct {

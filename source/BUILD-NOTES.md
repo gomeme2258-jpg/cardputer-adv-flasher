@@ -1,5 +1,17 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.19 — Sub-GHz shows whether the 2-in-1 CC1101 is detected
+- Confirmed the uploaded "...-main.zip" is the same upstream; our Bluetooth and Sub-GHz are already
+  built from it plus the 2-in-1 adaptations, and are ahead of it (upstream does not fully drive the
+  Hydra band switch). Nothing new to import.
+- Flipper menu stays at Bluetooth + Sub-GHz only.
+- Added a live CC1101 detection check: opening Sub-GHz re-probes the module over SPI and, if it
+  does not answer, shows "CC1101 not found" with the exact 2-in-1 pin map (CS13 SCK40 MOSI14
+  MISO39 GDO05). Silent when the module is present. This makes "is my 2-in-1 working" answerable
+  on screen instead of a silent dead Read.
+- 2-in-1 pins in use: CC1101 CS13/GDO0 5, NRF24 CS6/CE4, shared SCK40/MOSI14/MISO39, band sw G15.
+- Boot/crash screens show r19. Bruce unchanged (r8).
+
 ## v3.18 — Flipper stripped to Bluetooth + Sub-GHz (frees memory for BLE)
 - Per request, removed Infrared, Clock and Bad USB from the Flipper menu. Flipper now shows only
   Bluetooth (ble_spam) and Sub-GHz. (The internal JS IR/SubGHz bindings stay compiled -- they add
