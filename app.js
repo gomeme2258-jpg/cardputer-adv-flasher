@@ -13,9 +13,9 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
   // ---------- static tables ----------
   const pins = [["SCK", "G40", "G40"], ["MOSI", "G14", "G14"], ["MISO", "G39", "G39"], ["CS", "G13", "G6"], ["GDO0 / CE", "G5", "G4"]];
   $("pinRows").innerHTML = pins.map(([s, a, b]) => `<tr><td>${s}</td><td class="pin">${a}</td><td class="pin">${b}</td></tr>`).join("");
-  const layout = [["Bootloader + table", 0, 0x9000], ["nvs", 0x9000, 0x5000], ["otadata (boot record)", LAYOUT.otadata.offset, LAYOUT.otadata.size],
-    ["ota_0: Flipper", LAYOUT.flipper.offset, LAYOUT.flipper.size], ["ota_1: Bruce", LAYOUT.bruce.offset, LAYOUT.bruce.size],
-    ["Flipper /ext (FAT)", LAYOUT.flipperFs.offset, LAYOUT.flipperFs.size], ["Bruce LittleFS", LAYOUT.bruceFs.offset, LAYOUT.bruceFs.size], ["coredump", 0x7F0000, 0x10000]];
+  const layout = [["Bootloader + table", 0, 0x9000], ["nvs", 0x9000, 0x5000], ["otadata (boot record)", LAYOUT.otadata.offset, LAYOUT.otadata.size], ["u2fkeys (Flipper U2F)", 0x11000, 0x4000],
+    ["ota_0: Flipper + boot menu", LAYOUT.flipper.offset, LAYOUT.flipper.size], ["ota_1: Bruce", LAYOUT.bruce.offset, LAYOUT.bruce.size],
+    ["Flipper /ext (FAT, IR remotes)", LAYOUT.flipperFs.offset, LAYOUT.flipperFs.size], ["Bruce LittleFS (/BruceIR)", LAYOUT.bruceFs.offset, LAYOUT.bruceFs.size], ["coredump", 0x7F0000, 0x10000]];
   $("layoutRows").innerHTML = layout.map(([n, o, s]) => `<tr><td>${n}</td><td class="pin">${hex(o)}</td><td>${fmtSize(s)}</td></tr>`).join("");
 
   // device drawing: keyboard 4 x 14 and EXT header pins
@@ -56,7 +56,7 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
     for (const b of document.querySelectorAll("button.act")) b.disabled = !c;
     $("btnSlotB").disabled = !c || !slotBFile;
     $("btnRestore").disabled = !c || !restoreFile;
-    $("btnFull").disabled = $("btnUpdateFlipper").disabled = $("btnUpdateBruce").disabled = !c || !manifest;
+    $("btnFull").disabled = $("btnUpdateFlipper").disabled = $("btnUpdateBruce").disabled = $("btnRestoreIR").disabled = !c || !manifest;
     $("btnConnect").disabled = !!loader || busy || !("serial" in navigator) || !!mon;
     $("btnDisconnect").disabled = !loader || busy;
     $("btnMon").disabled = busy || !!loader || !("serial" in navigator);
@@ -111,7 +111,7 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
 
   fetch("firmware/manifest.json", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-    .then((m) => { manifest = m; $("fwInfo").textContent = `${m.version} (built ${m.built}) \u00b7 Flipper ${fmtSize(m.flipper.size)} + Bruce ${fmtSize(m.bruce.size)}`; refreshButtons(); })
+    .then((m) => { manifest = m; $("fwInfo").textContent = `${m.version} (built ${m.built}) \u00b7 Flipper ${fmtSize(m.flipper.size)} + Bruce ${fmtSize(m.bruce.size)} + IR remotes`; refreshButtons(); })
     .catch((e) => { $("fwInfo").textContent = "manifest.json missing: " + e.message; });
 
   // ---------- connect ----------
@@ -155,7 +155,7 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
     const fi = inspectApp(fh), bi = inspectApp(bh);
     $("devSlotA").textContent = fh[0] !== 0xE9 ? "empty" : fi.ok ? `${fi.project} ${fi.version}`.trim() : fi.error;
     $("devSlotB").textContent = bh[0] !== 0xE9 ? "empty" : bi.ok ? `${bi.project} ${bi.version}`.trim() : bi.error;
-    $("devBoot").textContent = sel === 1 ? "Bruce (ota_1)" : "Flipper (ota_0)";
+    $("devBoot").textContent = sel === 1 ? "Bruce (ota_1), once" : "Boot menu (Flipper, ota_0)";
   }
 
   async function dropConnection() {
@@ -258,6 +258,14 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
     if ($("optBootB").checked) files.push({ data: makeOtadata(isFlip ? SLOT.flipper : SLOT.bruce), address: LAYOUT.otadata.offset, label: "boot record" });
     await write(files, { reset: $("optBootB").checked });
     if (!$("optBootB").checked) await readDeviceState();
+  });
+
+  $("btnRestoreIR").onclick = () => job("Restore IR files", async () => {
+    const f = await getFirmware("flipperFs"), b = await getFirmware("bruceFs");
+    await write([
+      { data: f, address: LAYOUT.flipperFs.offset, label: "Flipper /ext (IR remotes)" },
+      { data: b, address: LAYOUT.bruceFs.offset, label: "Bruce /BruceIR" },
+    ]);
   });
 
   $("btnBootA").onclick = () => job("Boot Flipper", () => write([{ data: makeOtadata(SLOT.flipper), address: LAYOUT.otadata.offset, label: "boot record" }]));

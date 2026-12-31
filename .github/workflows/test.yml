@@ -7,13 +7,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node test/lib.test.mjs firmware/full.bin firmware/flipper.bin firmware/bruce.bin
+      - run: node test/lib.test.mjs firmware/full.bin firmware/flipper.bin firmware/bruce.bin firmware/flipper-storage.bin firmware/bruce-storage.bin
       - name: manifest matches binaries
         run: |
           python3 - <<'PY'
           import json, hashlib
           m = json.load(open("firmware/manifest.json"))
-          for k in ("full", "flipper", "bruce"):
+          for k in ("full", "flipper", "bruce", "flipperFs", "bruceFs"):
               b = open("firmware/" + m[k]["file"], "rb").read()
               assert len(b) == m[k]["size"] and hashlib.sha256(b).hexdigest() == m[k]["sha256"], k
           print("manifest ok")

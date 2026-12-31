@@ -3,11 +3,11 @@
 export const LAYOUT = {
   flashSize: 8 * 1024 * 1024,
   otadata: { offset: 0xE000, size: 0x2000 },
-  // ota_0 = Flipper (default), ota_1 = Bruce. otadata slot 0 -> Flipper, 1 -> Bruce.
-  flipper: { offset: 0x20000, size: 0x340000 },
-  bruce: { offset: 0x360000, size: 0x3C0000 },
-  flipperFs: { offset: 0x720000, size: 0x60000 },
-  bruceFs: { offset: 0x780000, size: 0x70000 },
+  // ota_0 = Flipper (default, owns the boot menu), ota_1 = Bruce. otadata slot 0 -> Flipper, 1 -> Bruce.
+  flipper: { offset: 0x20000, size: 0x310000 },
+  bruce: { offset: 0x330000, size: 0x360000 },
+  flipperFs: { offset: 0x690000, size: 0xF0000 }, // plain FAT (no WL, zero-heap driver): Flipper /ext (IR remotes)
+  bruceFs: { offset: 0x780000, size: 0x70000 },   // LittleFS: Bruce (/BruceIR)
 };
 export const SLOT = { flipper: 0, bruce: 1 };
 

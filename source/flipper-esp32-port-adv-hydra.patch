@@ -1,8 +1,43 @@
+diff --git a/components/furi_hal/CMakeLists.txt b/components/furi_hal/CMakeLists.txt
+index 24025d8..cb0ba28 100644
+--- a/components/furi_hal/CMakeLists.txt
++++ b/components/furi_hal/CMakeLists.txt
+@@ -67,6 +67,7 @@ set(FURI_HAL_SRCS
+     "furi_hal_nfc.c"
+     "furi_hal_random.c"
+     "furi_hal_sd.c"
++    "furi_hal_sd_internal.c"
+     "furi_hal_touch.c"
+     "furi_hal_infrared.c"
+     "furi_hal_rfid.c"
+@@ -148,3 +149,8 @@ target_compile_options(${COMPONENT_LIB} PRIVATE
+     -Wno-error=implicit-function-declaration
+     -Wno-error=builtin-declaration-mismatch
+ )
++
++# Test-only: -DFLIPPER_QEMU_SELFTEST=1 adds a storage self-test log after mount.
++if(FLIPPER_QEMU_SELFTEST)
++    target_compile_definitions(${COMPONENT_LIB} PRIVATE FLIPPER_QEMU_SELFTEST=1)
++endif()
 diff --git a/components/furi_hal/boards/board_m5stack_cardputer_adv.h b/components/furi_hal/boards/board_m5stack_cardputer_adv.h
-index 91f3344..07ceee8 100644
+index 91f3344..305f0c9 100644
 --- a/components/furi_hal/boards/board_m5stack_cardputer_adv.h
 +++ b/components/furi_hal/boards/board_m5stack_cardputer_adv.h
-@@ -140,6 +140,18 @@
+@@ -51,8 +51,11 @@
+ #define BOARD_LCD_BG_COLOR      0x0000
+ 
+ /* ---- SD Card via SPI3 ---- */
+-#define BOARD_HAS_SD            1
+-#define BOARD_HAS_SD_CARD       1
++/* No microSD fitted on this build: BOARD_HAS_SD 0 selects furi_hal_sd_internal.c,
++ * which backs /ext with the internal "storage" FAT partition (wear-levelled). */
++#define BOARD_HAS_SD            0
++#define BOARD_HAS_SD_CARD       0
++#define BOARD_INTERNAL_FS_LABEL "storage"
+ #define BOARD_PIN_SD_CS         12
+ #define BOARD_PIN_SD_MOSI       14
+ #define BOARD_PIN_SD_MISO       39
+@@ -140,6 +143,18 @@
  #define BOARD_CC1101_SPI_SHARED 0
  #define BOARD_SUBGHZ_SPI_HOST   SPI3_HOST
  
@@ -21,6 +56,282 @@ index 91f3344..07ceee8 100644
  /* ---- NRF24L01 (EXT 14P Bus) ---- */
  #define BOARD_HAS_NRF24         1
  #define BOARD_PIN_NRF24_SCK     40
+diff --git a/components/furi_hal/furi_hal_i2c.c b/components/furi_hal/furi_hal_i2c.c
+index a485cbd..fa00ea6 100644
+--- a/components/furi_hal/furi_hal_i2c.c
++++ b/components/furi_hal/furi_hal_i2c.c
+@@ -40,8 +40,11 @@
+ 
+ #define TAG "FuriHalI2c"
+ 
+-/* ---- Which bus is "external" on this board ---- */
+-#if defined(BOARD_PIN_QWIIC_SDA) && defined(BOARD_PIN_QWIIC_SCL)
++/* ---- Which bus is "external" on this board ----
++ * BOARD_POWER_SKIP_I2C boards keep I2C_NUM_0 for their internal bus, so the Grove
++ * bus is not "installed by furi_hal_power_init()": fall through to the NFC port,
++ * which on the Cardputer-ADV is the same Grove pins on I2C_NUM_1. */
++#if defined(BOARD_PIN_QWIIC_SDA) && defined(BOARD_PIN_QWIIC_SCL) && !defined(BOARD_POWER_SKIP_I2C)
+ #define FHI2C_SDA        BOARD_PIN_QWIIC_SDA
+ #define FHI2C_SCL        BOARD_PIN_QWIIC_SCL
+ #define FHI2C_PORT       I2C_NUM_0 /* installed by furi_hal_power_init() */
+diff --git a/components/furi_hal/furi_hal_power.c b/components/furi_hal/furi_hal_power.c
+index e8ef465..4accbf3 100644
+--- a/components/furi_hal/furi_hal_power.c
++++ b/components/furi_hal/furi_hal_power.c
+@@ -317,7 +317,13 @@ static void furi_hal_power_refresh_sample(void) {
+     }
+ 
+     int raw_value = 0;
++#ifdef FLIPPER_QEMU_SELFTEST
++    /* Test builds only: QEMU has no SAR ADC (a conversion never completes). */
++    raw_value = 2400;
++    if(0) {
++#else
+     if(adc_oneshot_read(furi_hal_power.adc_handle, furi_hal_power.adc_channel, &raw_value) != ESP_OK) {
++#endif
+         furi_hal_power.last_sample_ok = false;
+         return;
+     }
+@@ -427,8 +433,12 @@ void furi_hal_power_init(void) {
+     }
+ #endif
+ 
+-    /* Initialize shared I2C bus for power ICs (BQ27220 + BQ25896) */
+-#if defined(BOARD_PIN_QWIIC_SDA) && defined(BOARD_PIN_QWIIC_SCL)
++    /* Initialize shared I2C bus for power ICs (BQ27220 + BQ25896).
++     * BOARD_POWER_SKIP_I2C (Cardputer-ADV, StickS3): the board has no such ICs and
++     * I2C_NUM_0 belongs to the internal bus (ADV: TCA8418 keyboard on G8/G9).
++     * Installing it here on the Grove pins made the keyboard's i2c_driver_install
++     * fail (dead keys) - the flag was defined by those boards but never checked. */
++#if defined(BOARD_PIN_QWIIC_SDA) && defined(BOARD_PIN_QWIIC_SCL) && !defined(BOARD_POWER_SKIP_I2C)
+     {
+         i2c_config_t conf = {
+             .mode = I2C_MODE_MASTER,
+diff --git a/components/furi_hal/furi_hal_sd.c b/components/furi_hal/furi_hal_sd.c
+index dde5602..c18e55e 100644
+--- a/components/furi_hal/furi_hal_sd.c
++++ b/components/furi_hal/furi_hal_sd.c
+@@ -9,6 +9,7 @@
+ #include "furi_hal_sd.h"
+ #include "../fatfs.h"
+ #include "furi_hal_resources.h"
++#if !defined(BOARD_HAS_SD) || BOARD_HAS_SD /* else: furi_hal_sd_internal.c */
+ #include "furi_hal_spi.h"
+ #include "furi_hal_spi_bus.h"
+ #include <sdkconfig.h>
+@@ -1128,3 +1129,5 @@ uint16_t furi_hal_sd_sector_size(void) {
+     if(!sd_initialized || sd_card == NULL) return 0;
+     return (uint16_t)sd_card->csd.sector_size;
+ }
++
++#endif /* BOARD_HAS_SD */
+diff --git a/components/furi_hal/furi_hal_sd_internal.c b/components/furi_hal/furi_hal_sd_internal.c
+new file mode 100644
+index 0000000..be6867c
+--- /dev/null
++++ b/components/furi_hal/furi_hal_sd_internal.c
+@@ -0,0 +1,201 @@
++/**
++ * @file furi_hal_sd_internal.c
++ * "SD card" HAL backed by internal flash, for boards with no microSD slot
++ * populated (BOARD_HAS_SD == 0), e.g. the M5Stack Cardputer-ADV without a card.
++ *
++ * Implements the exact furi_hal_sd_* API that storage_ext.c uses, directly on
++ * the "storage" FAT data partition. FatFs (the Flipper storage service, /ext)
++ * runs on top unchanged: it calls furi_hal_sd_init() + f_mount("0:").
++ *
++ * No wear-levelling layer, on purpose: the ADV has no PSRAM, and wl_mount's
++ * buffers + mutex do not fit in the internal heap left when the storage service
++ * starts (verified: abort in _lock_init "OOM" under QEMU). CONFIG_FATFS_SECTOR_4096
++ * makes one FatFs sector == one 4 KB flash erase block, so a sector write is
++ * erase-one-block + write-one-block straight from FatFs's own window buffer:
++ * zero heap. /ext here is mostly read (IR databases); flash blocks take ~100k
++ * erases. The image is a plain FAT volume (fatfsgen, no WL header).
++ */
++#include "furi_hal_sd.h"
++#include "../fatfs.h"
++#include "furi_hal_resources.h"
++
++#if defined(BOARD_HAS_SD) && !BOARD_HAS_SD
++
++#include <string.h>
++#include <ff.h>
++#include <diskio_impl.h>
++#include <esp_log.h>
++#include <esp_partition.h>
++#include <esp_heap_caps.h>
++
++#define TAG "FuriHalSdInt"
++#define SD_FATFS_DRIVE "0:"
++#ifndef BOARD_INTERNAL_FS_LABEL
++#define BOARD_INTERNAL_FS_LABEL "storage"
++#endif
++
++static const BYTE sd_pdrv = 0;
++#define INT_SS 4096u /* FatFs sector == flash erase block */
++static const esp_partition_t* part = NULL;
++static bool diskio_registered = false;
++static bool sd_mounted = false;
++
++/* ---- FatFs diskio straight on the flash partition ---- */
++static DSTATUS int_init(BYTE pdrv) {
++    return (pdrv == sd_pdrv && part) ? 0 : STA_NOINIT;
++}
++static DSTATUS int_status(BYTE pdrv) {
++    return int_init(pdrv);
++}
++static DRESULT int_read(BYTE pdrv, BYTE* buff, DWORD sector, UINT count) {
++    if(pdrv != sd_pdrv || !part) return RES_PARERR;
++    esp_err_t e = esp_partition_read(part, (size_t)sector * INT_SS, buff, (size_t)count * INT_SS);
++    return e == ESP_OK ? RES_OK : RES_ERROR;
++}
++static DRESULT int_write(BYTE pdrv, const BYTE* buff, DWORD sector, UINT count) {
++    if(pdrv != sd_pdrv || !part) return RES_PARERR;
++    size_t off = (size_t)sector * INT_SS, len = (size_t)count * INT_SS;
++    esp_err_t e = esp_partition_erase_range(part, off, len);
++    if(e == ESP_OK) e = esp_partition_write(part, off, buff, len);
++    if(e != ESP_OK) ESP_LOGE(TAG, "write %u sect @%lu: %s", (unsigned)count, (unsigned long)sector, esp_err_to_name(e));
++    return e == ESP_OK ? RES_OK : RES_ERROR;
++}
++static DRESULT int_ioctl(BYTE pdrv, BYTE cmd, void* buff) {
++    if(pdrv != sd_pdrv || !part) return RES_PARERR;
++    switch(cmd) {
++    case CTRL_SYNC:
++        return RES_OK;
++    case GET_SECTOR_COUNT:
++        *((DWORD*)buff) = (DWORD)(part->size / INT_SS);
++        return RES_OK;
++    case GET_SECTOR_SIZE:
++        *((WORD*)buff) = (WORD)INT_SS;
++        return RES_OK;
++    case GET_BLOCK_SIZE:
++        *((DWORD*)buff) = 1;
++        return RES_OK;
++    default:
++        return RES_ERROR;
++    }
++}
++
++static bool int_prepare(void) {
++    if(part) return true;
++    const esp_partition_t* p = esp_partition_find_first(
++        ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_DATA_FAT, BOARD_INTERNAL_FS_LABEL);
++    if(!p) {
++        ESP_LOGE(TAG, "no FAT partition labelled \"%s\"", BOARD_INTERNAL_FS_LABEL);
++        return false;
++    }
++    if((p->address % INT_SS) || (p->size % INT_SS)) {
++        ESP_LOGE(TAG, "partition \"%s\" not 4 KB aligned", p->label);
++        return false;
++    }
++    part = p;
++    if(!diskio_registered) {
++        static const ff_diskio_impl_t impl = {
++            .init = &int_init,
++            .status = &int_status,
++            .read = &int_read,
++            .write = &int_write,
++            .ioctl = &int_ioctl,
++        };
++        ff_diskio_register(sd_pdrv, &impl);
++        diskio_registered = true;
++    }
++    ESP_LOGI(TAG, "internal /ext: %u KB on \"%s\" @0x%lx (direct, 4 KB sectors)",
++             (unsigned)(part->size / 1024), part->label, (unsigned long)part->address);
++    return true;
++}
++
++/* ---- furi_hal_sd API ---- */
++void furi_hal_sd_presence_init(void) {
++    fatfs_init();
++}
++bool furi_hal_sd_is_present(void) {
++    return true; /* internal flash is always there */
++}
++FuriStatus furi_hal_sd_init(bool power_reset) {
++    (void)power_reset;
++#ifdef FLIPPER_QEMU_SELFTEST
++    ESP_LOGI(TAG, "SELFTEST heap at storage mount: internal free %u B, largest %u B",
++             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
++             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
++#endif
++    return int_prepare() ? FuriStatusOk : FuriStatusError;
++}
++FuriStatus furi_hal_sd_get_card_state(void) {
++    return part ? FuriStatusOk : FuriStatusError;
++}
++FuriStatus furi_hal_sd_info(FuriHalSdInfo* info) {
++    if(!info || !part) return FuriStatusError;
++    memset(info, 0, sizeof(*info));
++    strncpy(info->oem_id, "IF", sizeof(info->oem_id) - 1);
++    strncpy(info->product_name, "FLASH", sizeof(info->product_name) - 1);
++    info->capacity = part->size;
++    info->sector_size = (uint16_t)INT_SS;
++    return FuriStatusOk;
++}
++uint8_t furi_hal_sd_max_mount_retry_count(void) {
++    return 1;
++}
++bool furi_hal_sd_mount(void) {
++    if(sd_mounted) return true;
++    if(!int_prepare()) return false;
++    FRESULT r = f_mount(&fatfs_object, SD_FATFS_DRIVE, 1);
++    if(r != FR_OK && r != FR_NO_FILESYSTEM) {
++        ESP_LOGE(TAG, "FatFs mount failed: %d", r);
++        return false;
++    }
++    sd_mounted = true;
++#ifdef FLIPPER_QEMU_SELFTEST
++    /* Test builds only: prove FatFs reads the preloaded image through WL. */
++    {
++        DIR dir; FILINFO fi;
++        const char* dirs[] = {"0:/infrared", "0:/infrared/assets"};
++        for(int d = 0; d < 2; d++) {
++            if(f_opendir(&dir, dirs[d]) == FR_OK) {
++                while(f_readdir(&dir, &fi) == FR_OK && fi.fname[0])
++                    ESP_LOGI(TAG, "SELFTEST %s/%s %lu", dirs[d], fi.fname, (unsigned long)fi.fsize);
++                f_closedir(&dir);
++            } else ESP_LOGE(TAG, "SELFTEST opendir %s failed", dirs[d]);
++        }
++        FIL f; char buf[40]; uint16_t br = 0; /* port f_read wrapper takes uint16_t* */
++        if(f_open(&f, "0:/infrared/assets/tv.ir", FA_READ) == FR_OK) {
++            f_read(&f, buf, sizeof(buf) - 1, &br); buf[br] = 0;
++            for(uint16_t i = 0; i < br; i++) if(buf[i] == '\n') buf[i] = '|';
++            ESP_LOGI(TAG, "SELFTEST tv.ir head: %s", buf);
++            f_close(&f);
++        } else ESP_LOGE(TAG, "SELFTEST open tv.ir failed");
++    }
++#endif
++    return true;
++}
++bool furi_hal_sd_unmount(void) {
++    f_mount(NULL, SD_FATFS_DRIVE, 0);
++    sd_mounted = false;
++    return true; /* nothing to power down */
++}
++bool furi_hal_sd_is_mounted(void) {
++    return sd_mounted;
++}
++bool furi_hal_sd_release_fatfs(void) {
++    if(!sd_mounted) return true;
++    f_mount(NULL, SD_FATFS_DRIVE, 0);
++    sd_mounted = false;
++    return true;
++}
++bool furi_hal_sd_read_sectors_raw(uint32_t sector, void* buf, uint32_t count) {
++    return buf && int_read(sd_pdrv, buf, sector, count) == RES_OK;
++}
++bool furi_hal_sd_write_sectors_raw(uint32_t sector, const void* buf, uint32_t count) {
++    return buf && int_write(sd_pdrv, buf, sector, count) == RES_OK;
++}
++uint32_t furi_hal_sd_sector_count(void) {
++    return part ? (uint32_t)(part->size / INT_SS) : 0;
++}
++uint16_t furi_hal_sd_sector_size(void) {
++    return part ? (uint16_t)INT_SS : 0;
++}
++
++#endif /* BOARD_HAS_SD == 0 */
 diff --git a/components/furi_hal/furi_hal_subghz.c b/components/furi_hal/furi_hal_subghz.c
 index 030335a..352edf9 100644
 --- a/components/furi_hal/furi_hal_subghz.c
@@ -84,6 +395,43 @@ index 030335a..352edf9 100644
      BOARD_PIN_CC1101_SW0 != UINT16_MAX && BOARD_PIN_CC1101_SW1 != UINT16_MAX
      /* T-Embed CC1101 band-select RF switch:
       * SW1=H SW0=L → 315 MHz
+diff --git a/components/wifi/wlan_hal.c b/components/wifi/wlan_hal.c
+index 589e67c..6455940 100644
+--- a/components/wifi/wlan_hal.c
++++ b/components/wifi/wlan_hal.c
+@@ -1528,3 +1528,10 @@ bool wlan_hal_beacon_spam_is_running(void) {
+ uint32_t wlan_hal_beacon_spam_get_frame_count(void) {
+     return s_beacon_frames;
+ }
++
++/* Weak fallback for builds without the wlan app (e.g. the Cardputer-ADV dual-boot
++ * build drops it for RAM): no evil portal can be running. The wlan app's own
++ * definition in wlan_evil_portal.c overrides this when the app is linked. */
++__attribute__((weak)) bool wlan_hal_evil_portal_is_running(void) {
++    return false;
++}
+diff --git a/fam_config.py b/fam_config.py
+index 030cfb2..eeef889 100644
+--- a/fam_config.py
++++ b/fam_config.py
+@@ -149,6 +149,17 @@ if _board in _boards_without_nrf24:
+ 
+ if _board in _boards_without_wolf3d:
+     APPS = [a for a in APPS if a != "wolf3d"]
++
++# Cardputer-ADV dual-boot build (ESP32-S3FN8, NO PSRAM, Bruce in the other OTA slot):
++#  - "wlan" (WiFi tool suite) and "streaming" (DLNA/Cast/AirPlay) hold ~130 KB of
++#    static .bss between them. Measured under QEMU: with them linked, the internal
++#    heap is down to 544 B when the storage service starts and malloc fails.
++#    Bruce (the other OS on this device) provides the WiFi tools.
++#  - "ota_updater" installs a downloaded image into the *other* OTA slot, which on
++#    this layout is Bruce: it would silently replace Bruce. Never ship it here.
++_boards_adv_dualboot = {"m5stack_cardputer_adv"}
++if _board in _boards_adv_dualboot:
++    APPS = [a for a in APPS if a not in ("wlan", "streaming", "ota_updater")]
+ # (wolf3d und doom stehen nicht in APPS — externer FAP-Pfad. Block bleibt für Klarheit.)
+ 
+ EXTRA_EXT_APPS = []
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
 index ef3f26e..eb9f0a1 100644
 --- a/main/CMakeLists.txt
@@ -122,10 +470,10 @@ index bc9158a..42e4f0c 100644
  
 diff --git a/main/boot_picker.c b/main/boot_picker.c
 new file mode 100644
-index 0000000..089393f
+index 0000000..2aedc4a
 --- /dev/null
 +++ b/main/boot_picker.c
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,196 @@
 +/**
 + * @file boot_picker.c
 + * Dual-boot selector shown on the LCD at cold power-on.
@@ -266,8 +614,10 @@ index 0000000..089393f
 +    const esp_partition_t* running = esp_ota_get_running_partition();
 +    const esp_partition_t* other = esp_ota_get_next_update_partition(running);
 +
-+    /* Only meaningful on a cold power-on, and only if a second slot exists. */
-+    if(!other || esp_reset_reason() == ESP_RST_SW) return;
++    /* Shown on every boot that lands here (power-on and restarts): Bruce hands
++     * the boot record back to this slot on start, so a Bruce restart returns
++     * to this menu too. Skip only if there is no second slot. */
++    if(!other) return;
 +
 +    esp_app_desc_t desc;
 +    bool other_valid = (esp_ota_get_partition_description(other, &desc) == ESP_OK);
@@ -331,28 +681,29 @@ index 0000000..477653f
 +void boot_picker_run(void);
 diff --git a/partitions_adv_dualboot_8mb.csv b/partitions_adv_dualboot_8mb.csv
 new file mode 100644
-index 0000000..dec5400
+index 0000000..09a24e9
 --- /dev/null
 +++ b/partitions_adv_dualboot_8mb.csv
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,13 @@
 +# Cardputer ADV 8MB dual-boot (this Flipper port owns the table).
-+#   ota_0 = Flipper port (default)   ota_1 = Bruce
-+#   storage(fat)  = Flipper /ext      brucefs(spiffs) = Bruce LittleFS
++#   ota_0 = Flipper port (default, shows the boot picker)   ota_1 = Bruce
++#   storage(fat)  = Flipper /ext (IR remotes etc.)   spiffs = Bruce LittleFS
 +# Name,    Type, SubType, Offset,   Size,     Flags
 +nvs,       data, nvs,     0x9000,   0x5000,
 +otadata,   data, ota,     0xe000,   0x2000,
 +phy_init,  data, phy,     0x10000,  0x1000,
-+ota_0,     app,  ota_0,   0x20000,  0x340000,
-+ota_1,     app,  ota_1,   0x360000, 0x3C0000,
-+storage,   data, fat,     0x720000, 0x60000,
++u2fkeys,   data, nvs,     0x11000,  0x4000,
++ota_0,     app,  ota_0,   0x20000,  0x310000,
++ota_1,     app,  ota_1,   0x330000, 0x360000,
++storage,   data, fat,     0x690000, 0xF0000,
 +spiffs,    data, spiffs,  0x780000, 0x70000,
 +coredump,  data, coredump,0x7f0000, 0x10000,
 diff --git a/sdkconfig.defaults.m5stack_cardputer_adv.hydra b/sdkconfig.defaults.m5stack_cardputer_adv.hydra
 new file mode 100644
-index 0000000..0bbd23d
+index 0000000..0dcdad7
 --- /dev/null
 +++ b/sdkconfig.defaults.m5stack_cardputer_adv.hydra
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,24 @@
 +# Overlay: Cardputer ADV + PINGEQUA Hydra RF (CC1101+NRF24), no SD, no PSRAM.
 +# Applied on top of sdkconfig.defaults.m5stack_cardputer_adv.
 +# Fixes the ~328-byte internal-DRAM overflow by trimming WiFi/LWIP static buffers
@@ -372,3 +723,18 @@ index 0000000..0bbd23d
 +# Move Bluedroid's env structs from static DRAM to heap -> frees the ~328 B of
 +# internal DRAM the no-PSRAM ADV build was short, without dropping any feature.
 +CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY=y
++# FatFs "tiny" mode: open files share the volume window instead of each carrying
++# its own 4 KB buffer (FATFS_SECTOR_4096). Without PSRAM, per-file caches exhaust
++# internal RAM once the storage service and its clients open files (QEMU: malloc
++# NULL -> assert in xEventGroupCreateStatic from dolphin's storage_sd_status).
++CONFIG_FATFS_PER_FILE_CACHE=n
+diff --git a/sdkconfig.defaults.qemu_uart b/sdkconfig.defaults.qemu_uart
+new file mode 100644
+index 0000000..fd9d13a
+--- /dev/null
++++ b/sdkconfig.defaults.qemu_uart
+@@ -0,0 +1,4 @@
++# TEST ONLY: console on UART0 so QEMU can show logs
++CONFIG_ESP_CONSOLE_UART_DEFAULT=y
++CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=n
++CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

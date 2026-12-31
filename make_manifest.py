@@ -5,13 +5,15 @@ def info(name, off):
     b = open(os.path.join(d, name), "rb").read()
     return {"file": name, "size": len(b), "sha256": hashlib.sha256(b).hexdigest(), "offset": off}
 m = {
-    "name": "Cardputer ADV dual-boot: Flipper (ota_0) + Bruce (ota_1), no SD, CC1101+NRF24",
-    "version": sys.argv[1] if len(sys.argv) > 1 else "2.0-adv-dualboot",
+    "name": "Cardputer ADV dual-boot: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra CC1101+NRF24, IR remotes preloaded",
+    "version": sys.argv[1] if len(sys.argv) > 1 else "3.0-adv-dualboot",
     "built": datetime.date.today().isoformat(),
     "chip": "ESP32-S3",
     "full": info("full.bin", 0),
     "flipper": info("flipper.bin", 0x20000),
-    "bruce": info("bruce.bin", 0x360000),
+    "bruce": info("bruce.bin", 0x330000),
+    "flipperFs": info("flipper-storage.bin", 0x690000),
+    "bruceFs": info("bruce-storage.bin", 0x780000),
 }
 json.dump(m, open(os.path.join(d, "manifest.json"), "w"), indent=2)
 print(json.dumps(m, indent=2))

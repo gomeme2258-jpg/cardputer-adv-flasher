@@ -100,7 +100,7 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
     </svg>
     <div>
       <h1>Flipper + Bruce dual-boot for the Cardputer ADV</h1>
-      <p class="lede">One flash puts <b>Flipper</b> (ota_0) and <b>Bruce</b> (ota_1) on the ADV, built for no SD card with the CC1101 + NRF24 2-in-1 on the EXT header. At power-on a boot screen lets you pick either one. Update a slot, switch the boot OS, back up and restore — all from Chrome over USB-C.</p>
+      <p class="lede">One flash puts <b>Flipper</b> (ota_0) and <b>Bruce</b> (ota_1) on the ADV, built for no SD card with the CC1101 + NRF24 2-in-1 on the EXT header, IR remotes preloaded into internal storage. Every boot shows a menu to pick either one. Update a slot, switch the boot OS, back up and restore — all from Chrome over USB-C.</p>
       <div class="notice bad" id="noSerial" hidden>This browser has no Web Serial. Open this page in desktop <b>Chrome</b> or <b>Edge</b>, served over https:// or http://localhost. It won't work inside an embedded preview frame either.</div>
       <div class="row">
         <button class="primary" id="btnConnect">Connect</button>
@@ -128,8 +128,8 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
       <div class="grid">
         <div class="card">
           <span class="tag">First time / recovery</span>
-          <h3>Full install (Flipper + Bruce)</h3>
-          <p>Writes the bootloader, dual-boot partition table and both firmwares, then boots Flipper. Use this once before anything else.</p>
+          <h3>Full install (Flipper + Bruce + IR remotes)</h3>
+          <p>Writes the bootloader, dual-boot partition table, both firmwares and both storage areas with the IR remotes preloaded, then starts at the boot menu. Use this once before anything else.</p>
           <label class="chk"><input type="checkbox" id="optWipe" checked> Wipe the whole chip first: both slots, saved files and settings. Recommended the first time.</label>
           <div class="row"><button class="primary act" id="btnFull" disabled>Install</button></div>
         </div>
@@ -143,7 +143,7 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
           <span class="tag">Second firmware</span>
           <h3>Load your own app</h3>
           <p>Flash any ESP32-S3 app into either slot. A plain app .bin or a merged "flash at 0x0" image both work; the app is taken out of a merged image for you.</p>
-          <label class="chk" style="align-items:center">Into slot:&nbsp;<select id="slotSel" style="min-height:40px;border-radius:8px;background:#262a31;color:var(--ink);border:1px solid var(--line);padding:6px"><option value="flipper">ota_0 (Flipper, 3.25 MB)</option><option value="bruce">ota_1 (Bruce, 3.75 MB)</option></select></label>
+          <label class="chk" style="align-items:center">Into slot:&nbsp;<select id="slotSel" style="min-height:40px;border-radius:8px;background:#262a31;color:var(--ink);border:1px solid var(--line);padding:6px"><option value="flipper">ota_0 (Flipper, 3.06 MB)</option><option value="bruce">ota_1 (Bruce, 3.38 MB)</option></select></label>
           <input type="file" id="fileB" accept=".bin,application/octet-stream">
           <div class="fileinfo" id="fileBInfo">No file chosen.</div>
           <label class="chk"><input type="checkbox" id="optBootB" checked> Boot this slot when done</label>
@@ -152,8 +152,14 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
         <div class="card">
           <span class="tag">No reflash</span>
           <h3>Choose what boots</h3>
-          <p>Rewrites only the 8 KB boot record (otadata). Instant switch between the two installed OSes — no reflash.</p>
-          <div class="row"><button class="act" id="btnBootA" disabled>Boot Flipper</button><button class="act" id="btnBootB" disabled>Boot Bruce</button></div>
+          <p>Rewrites only the 8 KB boot record (otadata), no reflash. <b>Boot Bruce</b> starts Bruce on the next boot; Bruce then hands control back, so the boot menu shows again after that.</p>
+          <div class="row"><button class="act" id="btnBootA" disabled>Boot menu</button><button class="act" id="btnBootB" disabled>Boot Bruce once</button></div>
+        </div>
+        <div class="card">
+          <span class="tag">No SD card needed</span>
+          <h3>Restore IR files</h3>
+          <p>Rewrites both internal storage areas with the preloaded remotes: Flipper universal TV / AC / Audio / Projector databases plus your 3 remotes, and the same 3 remotes in Bruce's <code>/BruceIR</code>. This erases anything you saved on the device's storage.</p>
+          <div class="row"><button class="act danger" id="btnRestoreIR" disabled>Restore IR files</button></div>
         </div>
         <div class="card">
           <span class="tag">Do this before experimenting</span>
@@ -198,8 +204,8 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
       <div>
         <h2>Switching OS on the device</h2>
         <ol class="steps">
-          <li><b>At power-on:</b> Flipper shows a <i>Boot: 1 Flipper / 2 Bruce</i> screen for ~3.5 s. Tap <b>G0</b> to move the highlight to Bruce; leave it there and it boots Bruce.</li>
-          <li><b>From Bruce:</b> Config → Power → <i>Boot Slot B</i>, or tap G0 just after power-on.</li>
+          <li><b>Every boot and restart:</b> a <i>Boot: 1 Flipper / 2 Bruce</i> screen shows for ~3.5 s. Tap <b>G0</b> to move the highlight to Bruce; whatever is highlighted when it counts down boots.</li>
+          <li><b>From Bruce:</b> Config → Power → <i>Boot Flipper</i> reboots into the menu. Restarting Bruce also returns to the menu.</li>
           <li><b>No reflash either way:</b> or use <i>Choose what boots</i> above.</li>
         </ol>
         <h3 style="margin-top:24px">Flash layout</h3>
