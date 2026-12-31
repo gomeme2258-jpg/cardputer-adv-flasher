@@ -675,7 +675,7 @@
  /*********************************************************************
 --- a/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
 +++ b/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,62 @@
 +; Cardputer ADV, no microSD, 2-in-1 CC1101 + NRF24L01 on the EXT 2.54-14P header,
 +; dual app slots (ota_0 = Bruce, ota_1 = second firmware). Hold G0 at power-on to swap slots.
 +;
@@ -688,6 +688,12 @@
 +extends = env:m5stack-cardputer
 +board = m5stack-cardputer-adv
 +board_build.partitions = boards/m5stack-cardputer/cardputer_adv_dualboot_8Mb.csv
++; The shared bootloader (Flipper's, flashed at 0x0) runs the SPI flash in DIO mode.
++; Bruce must link the matching DIO flash driver, or every flash write/erase it makes
++; fails (QIO quad commands on a DIO-configured chip) — which is why LittleFS could not
++; mount OR format. Match the bootloader: DIO.
++board_build.flash_mode = dio
++board_build.arduino.memory_type = dio_qspi
 +
 +; drop SD card pins (-> -1, SD never probed)
 +build_unflags =
@@ -701,7 +707,7 @@
 +	-DADV_NO_SDCARD=1
 +	-DDUAL_BOOT=1
 +	; boot-screen version line (overrides the generic "dev")
-+	-DBRUCE_VERSION='"1.16 ADV-r7"'
++	-DBRUCE_VERSION='"1.16 ADV-r8"'
 +	; Flipper (ota_0) owns the boot menu: hand the boot record back on every start,
 +	; no G0 wait (the menu does the choosing), menu entry reboots into Flipper.
 +	-DDUAL_BOOT_HOME_SLOT0=1
@@ -722,6 +728,16 @@
 +	-DADV_NRF24_CS=6
 +	-DADV_NRF24_CE=4
 +
++
++; TEST ONLY: same build in DIO flash mode so it runs under QEMU (no QIO quad-enable emulation).
++[env:m5stack-cardputer-adv-dualboot-qemu]
++extends = env:m5stack-cardputer-adv-dualboot
++board_build.flash_mode = dio
++board_build.arduino.memory_type = dio_qspi
++build_unflags = ${env:m5stack-cardputer-adv-dualboot.build_unflags}
++	-DARDUINO_USB_CDC_ON_BOOT
++build_flags = ${env:m5stack-cardputer-adv-dualboot.build_flags}
++	-DARDUINO_USB_CDC_ON_BOOT=0
 --- a/boards/m5stack-cardputer/cardputer_adv_dualboot_8Mb.csv
 +++ b/boards/m5stack-cardputer/cardputer_adv_dualboot_8Mb.csv
 @@ -0,0 +1,15 @@

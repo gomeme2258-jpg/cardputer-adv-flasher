@@ -1,5 +1,17 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.8 — ROOT CAUSE of Bruce storage found and fixed
+- The r7 on-screen diagnostic read m=ESP_FAIL, f=ESP_FAIL, m2=ESP_FAIL: LittleFS mount,
+  format AND remount all failed, with the partition found and ~190 KB heap free. That means
+  the flash ERASE/WRITE operations themselves fail. Cause: Bruce was linking the QIO flash
+  driver variant (qio_qspi) while the shared bootloader (Flipper's, at 0x0) runs the SPI flash
+  in DIO mode. Quad commands on a DIO-configured chip fail, so every Bruce flash write/erase
+  (LittleFS, NVS) failed — while Flipper, which is DIO, wrote its own storage fine. Fix: Bruce
+  now builds flash_mode=dio + memory_type=dio_qspi to match the bootloader. Version 1.16 ADV-r8.
+- Flipper: the Bluetooth app pre-allocated ~15-20 KB of scan buffers at open (9 views at once),
+  which overflows the no-PSRAM heap. Halved the scan arrays (BLE walk 32->16 devices, tracker
+  and race 24->12, auto-walk seen 256->128) so it fits.
+
 ## v3.7 — diagnostics round (fixes were still missing the real cause)
 - Bruce: on confirmation it is "LittleFS not mounted" (mount AND format both fail with ~130 KB
   free heap and a correct partition table), begin_storage() now runs a direct esp_littlefs probe

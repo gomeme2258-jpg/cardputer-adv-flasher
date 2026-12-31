@@ -1,3 +1,16 @@
+diff --git a/applications/main/ble_spam/ble_auto_walk_log.h b/applications/main/ble_spam/ble_auto_walk_log.h
+index ade0093..29255c9 100644
+--- a/applications/main/ble_spam/ble_auto_walk_log.h
++++ b/applications/main/ble_spam/ble_auto_walk_log.h
+@@ -8,7 +8,7 @@
+ 
+ #define BLE_AUTO_WALK_DIR  "/ext/ble"
+ #define BLE_AUTO_WALK_PATH "/ext/ble/auto_walk.csv"
+-#define BLE_AUTO_WALK_SEEN_MAX 256
++#define BLE_AUTO_WALK_SEEN_MAX 128
+ 
+ typedef struct {
+     esp_bd_addr_t addrs[BLE_AUTO_WALK_SEEN_MAX];
 diff --git a/applications/main/ble_spam/ble_spam_app.c b/applications/main/ble_spam/ble_spam_app.c
 index aa4f382..c4c75f3 100644
 --- a/applications/main/ble_spam/ble_spam_app.c
@@ -26,6 +39,45 @@ index aa4f382..c4c75f3 100644
  
      scene_manager_next_scene(app->scene_manager, BleSpamSceneMain);
      view_dispatcher_run(app->view_dispatcher);
+diff --git a/applications/main/ble_spam/ble_tracker_hal.h b/applications/main/ble_spam/ble_tracker_hal.h
+index a8ec65e..544a96b 100644
+--- a/applications/main/ble_spam/ble_tracker_hal.h
++++ b/applications/main/ble_spam/ble_tracker_hal.h
+@@ -4,7 +4,7 @@
+ #include <stdint.h>
+ #include <esp_gap_ble_api.h>
+ 
+-#define TRACKER_MAX_DEVICES 24
++#define TRACKER_MAX_DEVICES 12
+ 
+ typedef enum {
+     TrackerKindUnknown,
+diff --git a/applications/main/ble_spam/ble_walk_hal.h b/applications/main/ble_spam/ble_walk_hal.h
+index d4384d7..4d25b66 100644
+--- a/applications/main/ble_spam/ble_walk_hal.h
++++ b/applications/main/ble_spam/ble_walk_hal.h
+@@ -5,7 +5,7 @@
+ #include <esp_gap_ble_api.h>
+ #include <esp_gattc_api.h>
+ 
+-#define BLE_WALK_MAX_DEVICES    32
++#define BLE_WALK_MAX_DEVICES    16
+ #define BLE_WALK_MAX_SERVICES   16
+ #define BLE_WALK_MAX_CHARS      32
+ #define BLE_WALK_MAX_VALUE_LEN  128
+diff --git a/applications/main/ble_spam/views/race_detector_view.h b/applications/main/ble_spam/views/race_detector_view.h
+index e9ed827..b72b55a 100644
+--- a/applications/main/ble_spam/views/race_detector_view.h
++++ b/applications/main/ble_spam/views/race_detector_view.h
+@@ -3,7 +3,7 @@
+ #include <gui/view.h>
+ #include <esp_gap_ble_api.h>
+ 
+-#define RACE_DETECTOR_MAX_DEVICES    24
++#define RACE_DETECTOR_MAX_DEVICES    12
+ #define RACE_DETECTOR_ITEMS_ON_SCREEN 4
+ 
+ typedef enum {
 diff --git a/components/furi_hal/CMakeLists.txt b/components/furi_hal/CMakeLists.txt
 index 24025d8..cb0ba28 100644
 --- a/components/furi_hal/CMakeLists.txt
