@@ -168,7 +168,7 @@ index d4384d7..4d25b66 100644
  #define BLE_WALK_MAX_CHARS      32
  #define BLE_WALK_MAX_VALUE_LEN  128
 diff --git a/applications/main/ble_spam/scenes/scene_running.c b/applications/main/ble_spam/scenes/scene_running.c
-index 8be76e8..2f92655 100644
+index 8be76e8..87f9e9d 100644
 --- a/applications/main/ble_spam/scenes/scene_running.c
 +++ b/applications/main/ble_spam/scenes/scene_running.c
 @@ -163,7 +163,19 @@ void ble_spam_scene_running_on_enter(void* context) {
@@ -192,6 +192,15 @@ index 8be76e8..2f92655 100644
          return;
      }
  
+@@ -189,7 +201,7 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
+                 app->running = true;
+                 s_spam_thread = furi_thread_alloc();
+                 furi_thread_set_name(s_spam_thread, "BleSpam");
+-                furi_thread_set_stack_size(s_spam_thread, 4096);
++                furi_thread_set_stack_size(s_spam_thread, 8192);
+                 furi_thread_set_context(s_spam_thread, app);
+                 furi_thread_set_callback(s_spam_thread, spam_thread_fn);
+                 furi_thread_start(s_spam_thread);
 diff --git a/applications/main/ble_spam/views/race_detector_view.h b/applications/main/ble_spam/views/race_detector_view.h
 index e9ed827..b72b55a 100644
 --- a/applications/main/ble_spam/views/race_detector_view.h

@@ -1,5 +1,13 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.12 — Bluetooth spam reaches the run screen; crash on pressing OK (start)
+- With the radio now fitting, the spam run screen opens; pressing OK (start) crashed. The spam
+  transmit thread ran on a 4 KB stack, too small for the ESP BLE GAP calls it makes each cycle
+  -> stack overflow -> crash. Bumped it to 8 KB (matches the auto-walk thread).
+- If a start still crashes, the device saves a crash report; use the site's "Download crash log"
+  to capture the exact backtrace.
+- Bruce unchanged (r8).
+
 ## v3.11 — Bluetooth spam no longer reboots; shows memory when it can't start
 - No more reboot when starting a spam (v3.10 guard works). This build trims the BLE controller
   further and lowers the start threshold (largest>=28 KB, free>=58 KB) so the spam has a real
