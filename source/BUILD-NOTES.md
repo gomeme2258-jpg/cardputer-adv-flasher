@@ -1,5 +1,23 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.9 — Flipper "crash when opening apps" root cause found and fixed
+- Reproduced in QEMU with a self-test that boots Flipper and opens each app. Every app opens
+  fine (idle heap 117 KB) EXCEPT when the Bluetooth stack is resident: Flipper started its BLE
+  serial stack (controller + Bluedroid, ~100 KB heap) unconditionally at every boot. With it
+  allocated, idle heap fell to ~81 KB before the controller's own share, and opening Sub-GHz
+  left 15 KB / largest block 7 KB. On the no-PSRAM ADV the next allocation fails and Flipper's
+  allocator reboots the system (furi_crash on OOM) -> back to the boot menu.
+- Fixes (btshim):
+  * Bluetooth defaults OFF on boards without PSRAM (settings v1 resets the old default).
+  * The Settings/lock-menu toggle now really starts/stops the radio stack (it only toggled
+    advertising, so "off" never freed the ~100 KB and "on" never started it).
+  * bt_start_stack() ("restore Bluetooth" after the Bluetooth app, Chameleon, WiFi) respects the
+    setting, so leaving the Bluetooth app no longer re-allocates the stack behind your back.
+- Verified in QEMU on the real firmware with Bluetooth unstubbed: BtSrv logs "BT disabled in
+  settings, skipping BLE stack init"; Infrared, Bluetooth, Sub-GHz (52 KB left), Bad USB and
+  Clock all open and stay up. Turning Bluetooth ON can only be tested on hardware.
+- Bruce unchanged from v3.8 (DIO flash fix, "1.16 ADV-r8").
+
 ## v3.8 — ROOT CAUSE of Bruce storage found and fixed
 - The r7 on-screen diagnostic read m=ESP_FAIL, f=ESP_FAIL, m2=ESP_FAIL: LittleFS mount,
   format AND remount all failed, with the partition found and ~190 KB heap free. That means

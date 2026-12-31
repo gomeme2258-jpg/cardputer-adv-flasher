@@ -78,6 +78,77 @@ index e9ed827..b72b55a 100644
  #define RACE_DETECTOR_ITEMS_ON_SCREEN 4
  
  typedef enum {
+diff --git a/components/btshim/bt_settings.c b/components/btshim/bt_settings.c
+index 1476d52..e1a2605 100644
+--- a/components/btshim/bt_settings.c
++++ b/components/btshim/bt_settings.c
+@@ -1,3 +1,4 @@
++#include <esp_heap_caps.h>
+ #include "bt_settings.h"
+ #include "bt_settings_filename.h"
+ 
+@@ -8,7 +9,7 @@
+ #define TAG "BtSettings"
+ 
+ #define BT_SETTINGS_PATH    INT_PATH(BT_SETTINGS_FILE_NAME)
+-#define BT_SETTINGS_VERSION (0)
++#define BT_SETTINGS_VERSION (1) /* v1: default off on no-PSRAM boards */
+ #define BT_SETTINGS_MAGIC   (0x19)
+ 
+ void bt_settings_load(BtSettings* bt_settings) {
+@@ -23,7 +24,10 @@ void bt_settings_load(BtSettings* bt_settings) {
+ 
+     if(!load_success) {
+         FURI_LOG_W(TAG, "Failed to load settings, using defaults");
+-        bt_settings->enabled = true;
++        /* Default ON only when PSRAM exists. Without PSRAM the BLE stack's
++         * ~100 KB heap leaves too little for apps to open (they crash), so
++         * Bluetooth starts OFF; the user can switch it on in Settings. */
++        bt_settings->enabled = heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0;
+         bt_settings_save(bt_settings);
+     }
+ }
+diff --git a/components/btshim/btshim.c b/components/btshim/btshim.c
+index 5cfe1ca..137b46c 100644
+--- a/components/btshim/btshim.c
++++ b/components/btshim/btshim.c
+@@ -509,12 +509,19 @@ static void bt_close_connection(Bt* bt) {
+     furi_hal_bt_stop_advertising();
+ }
+ 
++static void bt_handle_start_stack(Bt* bt);
++static void bt_handle_stop_stack(Bt* bt);
++
+ static void bt_apply_settings(Bt* bt) {
+     FURI_LOG_I(TAG, "bt_apply_settings: enabled=%d", bt->bt_settings.enabled);
++    /* Really start/stop the radio stack, not just advertising. The stack
++     * (controller + Bluedroid) holds ~100 KB of heap; on boards without PSRAM
++     * leaving it allocated while "off" starves every app and Flipper reboots
++     * on the first out-of-memory when an app opens. */
+     if(bt->bt_settings.enabled) {
+-        furi_hal_bt_start_advertising();
++        bt_handle_start_stack(bt);
+     } else {
+-        furi_hal_bt_stop_advertising();
++        bt_handle_stop_stack(bt);
+     }
+ }
+ 
+@@ -624,6 +631,14 @@ static void bt_handle_stop_stack(Bt* bt) {
+ static void bt_handle_start_stack(Bt* bt) {
+     FURI_LOG_I(TAG, "Starting BLE stack...");
+ 
++    /* Callers use bt_start_stack() to mean "restore Bluetooth" (after the BLE
++     * app, NFC Chameleon, WiFi...). Respect the user's setting: if Bluetooth is
++     * off, keep the stack (and its ~100 KB of heap) released. */
++    if(!bt->bt_settings.enabled) {
++        FURI_LOG_I(TAG, "Bluetooth is off in settings, not starting stack");
++        return;
++    }
++
+     /* Idempotent: läuft der Stack bereits (z.B. normaler Boot mit BT an),
+      * nicht doppelt initialisieren — nur Advertising gemäß Settings (re)aktivieren.
+      * Nötig, weil im WiFi-„sticky"-Modell das Lock-Menü „Enable Bluetooth" diesen
 diff --git a/components/furi_hal/CMakeLists.txt b/components/furi_hal/CMakeLists.txt
 index 24025d8..cb0ba28 100644
 --- a/components/furi_hal/CMakeLists.txt
@@ -678,7 +749,7 @@ index 030cfb2..e9e8205 100644
  
  EXTRA_EXT_APPS = []
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
-index ef3f26e..3f6caa3 100644
+index ef3f26e..f49d682 100644
 --- a/main/CMakeLists.txt
 +++ b/main/CMakeLists.txt
 @@ -6,8 +6,17 @@ set(ESP32_FAM_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -713,8 +784,17 @@ index ef3f26e..3f6caa3 100644
      LDFRAGMENTS "main.lf"
  )
  
+@@ -120,3 +129,8 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
+             -Wno-error=format-truncation -Wno-error=format-overflow)
+     endif()
+ endif()
++
++# Test-only: -DFLIPPER_QEMU_SELFTEST=1 opens an app after boot (see app_main.c).
++if(FLIPPER_QEMU_SELFTEST)
++    target_compile_definitions(${COMPONENT_LIB} PRIVATE FLIPPER_QEMU_SELFTEST=1)
++endif()
 diff --git a/main/app_main.c b/main/app_main.c
-index bc9158a..42e4f0c 100644
+index bc9158a..af02154 100644
 --- a/main/app_main.c
 +++ b/main/app_main.c
 @@ -2,6 +2,7 @@
@@ -736,6 +816,54 @@ index bc9158a..42e4f0c 100644
      flipper_init();
      log_registry_snapshot();
  
+@@ -177,6 +182,47 @@ void app_main(void) {
+ 
+     ESP_LOGI(TAG, "All services started, entering background...");
+ 
++#ifdef FLIPPER_QEMU_SELFTEST
++    /* Test builds only: open one app like a user would and report whether it
++     * survives. The app is chosen by writing qemu_selftest_app from gdb. */
++    {
++        extern int32_t qemu_selftest_open_app(void* ctx);
++        FuriThread* t = furi_thread_alloc_ex("SelftestOpen", 4096, qemu_selftest_open_app, NULL);
++        furi_thread_start(t);
++    }
++#endif
++
+     // This blocks forever (thread scrubber)
+     furi_background();
+ }
++
++#ifdef FLIPPER_QEMU_SELFTEST
++#include <loader/loader.h>
++#include <esp_heap_caps.h>
++volatile const char* qemu_selftest_app = "Clock";
++static void st_heap(const char* tag) {
++    ESP_LOGI("SELFTEST", "%s: heap free=%u largest=%u min_ever=%u", tag,
++             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
++             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
++             (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
++}
++int32_t qemu_selftest_open_app(void* ctx) {
++    (void)ctx;
++    furi_delay_ms(12000);
++    st_heap("idle desktop");
++    Loader* loader = furi_record_open(RECORD_LOADER);
++    const char* name = (const char*)qemu_selftest_app;
++    ESP_LOGI("SELFTEST", "opening app '%s'", name);
++    LoaderStatus s = loader_start(loader, name, NULL, NULL);
++    ESP_LOGI("SELFTEST", "loader_start('%s') status=%d", name, (int)s);
++    for(int i = 1; i <= 4; i++) {
++        furi_delay_ms(1500);
++        char tag[48];
++        snprintf(tag, sizeof(tag), "app '%s' alive t+%d.%ds", name, (i * 15) / 10, (i * 15) % 10);
++        st_heap(tag);
++    }
++    ESP_LOGI("SELFTEST", "DONE app '%s' survived", name);
++    furi_record_close(RECORD_LOADER);
++    return 0;
++}
++#endif
 diff --git a/main/boot_picker.c b/main/boot_picker.c
 new file mode 100644
 index 0000000..d31d482
