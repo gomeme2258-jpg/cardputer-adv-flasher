@@ -541,7 +541,7 @@ index 589e67c..6455940 100644
 +    return false;
 +}
 diff --git a/fam_config.py b/fam_config.py
-index 030cfb2..3c0e2f2 100644
+index 030cfb2..e9e8205 100644
 --- a/fam_config.py
 +++ b/fam_config.py
 @@ -52,10 +52,13 @@ APPS = [
@@ -561,6 +561,24 @@ index 030cfb2..3c0e2f2 100644
      "nrf24",
      "ble_spam",
      "js_app",
+@@ -97,7 +100,7 @@ _boards_with_u2f = {
+     "paradoxt",
+     "thormini",
+ }
+-_boards_without_nfc = {"waveshare_c6", "waveshare_c6_1.9", "waveshare_c6_1.47"}
++_boards_without_nfc = {"waveshare_c6", "waveshare_c6_1.9", "waveshare_c6_1.47", "m5stack_cardputer_adv"}  # NFC kept in Bruce; omitted from Flipper to fit IR
+ _boards_without_ir = {"waveshare_c6", "waveshare_c6_1.9", "waveshare_c6_1.47"}
+ 
+ # Wolf3D shares Doom's requirements (PSRAM, ST7789 320xN, I2S speaker).
+@@ -117,7 +120,7 @@ _boards_without_subghz = {"waveshare_c6_1.47"}
+ 
+ # NRF24 plugs into the LORA slot (T-Embed CC1101). Boards without the slot
+ # don't have the required pin defines.
+-_boards_without_nrf24 = {"waveshare_c6", "waveshare_c6_1.9", "waveshare_c6_1.47"}
++_boards_without_nrf24 = {"waveshare_c6", "waveshare_c6_1.9", "waveshare_c6_1.47", "m5stack_cardputer_adv"}  # NRF24 kept in Bruce; omitted from Flipper to fit IR
+ 
+ if _board in _boards_without_ir:
+     APPS = [a for a in APPS if a not in ("infrared", "js_infrared")]
 @@ -149,6 +152,17 @@ if _board in _boards_without_nrf24:
  
  if _board in _boards_without_wolf3d:
@@ -580,10 +598,30 @@ index 030cfb2..3c0e2f2 100644
  
  EXTRA_EXT_APPS = []
 diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
-index ef3f26e..f1bb959 100644
+index ef3f26e..3f6caa3 100644
 --- a/main/CMakeLists.txt
 +++ b/main/CMakeLists.txt
-@@ -37,9 +37,9 @@ if(NOT ESP32_FAM_GENERATE_RESULT EQUAL 0)
+@@ -6,8 +6,17 @@ set(ESP32_FAM_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+ set(ESP32_FAM_REGISTRY_C "${ESP32_FAM_GENERATED_DIR}/applications.c")
+ set(ESP32_FAM_PORTED_CMAKE "${ESP32_FAM_GENERATED_DIR}/ported_apps.cmake")
+ 
+-if(NOT DEFINED FLIPPER_BOARD)
+-    set(FLIPPER_BOARD "waveshare_c6_1.9")
++# This tree is built only for the Cardputer ADV dual-boot. The board selected via
++# -DFLIPPER_BOARD does not always reach this component's generate step (it then fell
++# back to waveshare_c6_1.9, whose filters strip NFC/IR/NRF24 — so the app menu was
++# generated for the wrong board). Prefer the env var, then the cache var, and default
++# to the ADV board so the correct app set is always generated.
++if(NOT DEFINED FLIPPER_BOARD OR FLIPPER_BOARD STREQUAL "")
++    if(DEFINED ENV{FLIPPER_BOARD} AND NOT "$ENV{FLIPPER_BOARD}" STREQUAL "")
++        set(FLIPPER_BOARD "$ENV{FLIPPER_BOARD}")
++    else()
++        set(FLIPPER_BOARD "m5stack_cardputer_adv")
++    endif()
+ endif()
+ 
+ set(ENV{FLIPPER_BOARD} "${FLIPPER_BOARD}")
+@@ -37,9 +46,9 @@ if(NOT ESP32_FAM_GENERATE_RESULT EQUAL 0)
  endif()
  
  idf_component_register(

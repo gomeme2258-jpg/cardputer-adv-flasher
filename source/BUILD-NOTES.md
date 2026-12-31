@@ -1,5 +1,18 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.5 — Infrared added to Flipper
+- Root cause of Flipper's limited app menu: main/CMakeLists.txt defaulted FLIPPER_BOARD to
+  "waveshare_c6_1.9" at the app-registry generate step (the -D board did not reach it), and
+  that board's filters strip NFC/IR/NRF24. Every prior build generated the *wrong board's*
+  app list. Fixed: the generate step now defaults to m5stack_cardputer_adv (and honors the
+  env var), so the ADV's real app set is generated.
+- Infrared is now a Flipper app (IR TX on GPIO44, RX on GPIO1, both on the ADV). It reads the
+  preloaded universal remotes from /ext/infrared/assets (TV/AC/Audio/Projectors/LEDs) — the
+  databases that were already on Flipper storage now have an app to use them.
+- Flipper menu: Sub-GHz, Infrared, Bad USB, Bluetooth, Clock. NFC and NRF24 are deliberately
+  kept out of Flipper (they are in Bruce) so the build fits the 2.63 MB slot — which it does
+  with ~200 KB free, because removing Streaming freed more than Infrared costs.
+
 ## v3.4 — hardware bug fixes (from on-device testing)
 - Flipper crash on opening an app: the board app-filter in fam_config.py keys off the
   FLIPPER_BOARD env var, which is empty when the board arrives via CMake -D, so it never
