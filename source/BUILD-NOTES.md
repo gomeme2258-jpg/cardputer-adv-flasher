@@ -1,4 +1,4 @@
-# Cardputer ADV dual-boot v3: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
+# Cardputer ADV dual-boot v3.1: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
 ## Flash layout (8 MB)
 | Partition | Offset | Size | Content |
@@ -7,15 +7,16 @@
 | otadata | 0xE000 | 8K | boot record (blank = boot menu) |
 | phy_init | 0x10000 | 4K | |
 | u2fkeys | 0x11000 | 16K | Flipper U2F key store |
-| ota_0 | 0x20000 | 3136K | Flipper port (2.65 MB) + boot menu |
-| ota_1 | 0x330000 | 3456K | Bruce 1.16 lean (3.30 MB) |
-| storage (fat) | 0x690000 | 960K | Flipper /ext: IR databases + your remotes |
+| ota_0 | 0x20000 | 2816K | Flipper port (2.65 MB) + boot menu, ~230 KB free |
+| ota_1 | 0x2E0000 | 3584K | Bruce 1.16 lean (3.30 MB), ~210 KB free |
+| storage (fat) | 0x660000 | 1152K | Flipper /ext: IR databases + your remotes, ~190 KB free |
 | spiffs | 0x780000 | 448K | Bruce LittleFS: /BruceIR (your 3 remotes) |
 | coredump | 0x7F0000 | 64K | |
 
 ## Boot flow
-Every boot and restart lands in ota_0, which shows "Boot: 1 Flipper / 2 Bruce" for 3.5 s
-(tap G0 to move the highlight). Choosing Bruce sets ota_1 and restarts; Bruce points the
+Every boot and restart lands in ota_0, which shows "Boot: 1 Flipper / 2 Bruce" for 3.5 s:
+key 1 / key 2 boot that OS now, Enter boots the highlighted one, G0 moves the highlight,
+and on timeout the OS picked last boots (stored in NVS, written only when it changes). Choosing Bruce sets ota_1 and restarts; Bruce points the
 boot record back at ota_0 on start, so the next boot shows the menu again.
 
 ## Flipper port changes (vs Sor3nt/Flipper-Zero-ESP32-Port e6ec119)
@@ -31,16 +32,24 @@ boot record back at ota_0 on start, so the next boot shows the menu again.
 - Fixed: BOARD_POWER_SKIP_I2C was never checked, so the power HAL took I2C_NUM_0 and the
   ADV keyboard driver failed to install (dead keys). Also ~3 s faster boot.
 - Fixed: dual-boot table had dropped the u2fkeys partition (U2F key init failed).
+- v3.1: ES8311 audio codec set up at boot (register set from Bruce's ADV driver, MCLK from
+  BCLK); the port never configured it, so Flipper audio was silent. UNTESTED on hardware.
+- v3.1: boot menu reads the TCA8418 keyboard (1 / 2 / Enter; key IDs 5/11/67 confirmed in
+  the port's key table and Bruce's mapping), remembers the last OS.
+- v3.1: NFC driver treats UINT16_MAX IRQ/RST pins as absent: no GPIO errors at boot and
+  PN532 readiness uses I2C polling instead of reading a nonexistent pin.
+- v3.1: boot-menu font generated from the standard 5x7 font (fixes "FliPPer"/"Bruce" glyphs).
 
 ## Bruce changes (vs Bruce 1.16)
 - ADV-only lean build (no LoRa/FM/Ethernet/GPS/RFID/JS), no SD, Hydra 3-band switch in
   setMHZ + jammer, MISO release, G15 released on deinit.
 - Hands the boot record back to ota_0 on start; Config > Power > "Boot Flipper".
+- Boot screen version line "1.16 ADV".
 - Build fixes: ESP8266SAM yield regex, FastLED pinned 3.10.3, patch.py lib-swap guard.
 
 ## IR files
 - Flipper /ext/infrared/assets: tv/ac/audio/projectors = official 1.3.4 databases merged
-  with the port's (2,225 unique codes). Fans/LEDs omitted (no room).
+  with the port's (2,225 unique codes) + leds (port). Fans omitted (no room).
 - Your 3 remotes in Flipper /ext/infrared and Bruce /BruceIR. Validated against both
   parsers: every signal loads in Bruce (100/100, 10/10, 21/21), timings < 65535, <= 1024.
 
@@ -60,6 +69,10 @@ boot record back at ota_0 on start, so the next boot shows the menu again.
 - Bruce could not be run in QEMU: stock, unmodified Bruce asserts in ESP-IDF flash init
   there too (framework vs emulator), before any app code.
 
+- v3.1 QEMU regression: codec setup and keyboard probe fail gracefully without the chips,
+  keyboard bus still installs afterwards, no NFC GPIO errors, 1152 KB storage mounts and
+  takes writes with all 8 IR files intact, picker switches to Bruce at 0x2E0000, NVS saved.
+
 ## Not verified (needs a real Cardputer ADV + Hydra)
-Bruce runtime, Bluetooth, RF transmit/receive, IR transmit, keyboard input, display output,
-audio (the port never configures the ADV's ES8311 codec, so Flipper sound may be silent).
+Bruce runtime, Bluetooth, RF transmit/receive, IR transmit, keyboard input (in Flipper and in
+the boot menu), display output, Flipper audio (codec setup is new and unheard).

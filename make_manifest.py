@@ -6,13 +6,13 @@ def info(name, off):
     return {"file": name, "size": len(b), "sha256": hashlib.sha256(b).hexdigest(), "offset": off}
 m = {
     "name": "Cardputer ADV dual-boot: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra CC1101+NRF24, IR remotes preloaded",
-    "version": sys.argv[1] if len(sys.argv) > 1 else "3.0-adv-dualboot",
+    "version": sys.argv[1] if len(sys.argv) > 1 else "3.1-adv-dualboot",
     "built": datetime.date.today().isoformat(),
     "chip": "ESP32-S3",
     "full": info("full.bin", 0),
     "flipper": info("flipper.bin", 0x20000),
-    "bruce": info("bruce.bin", 0x330000),
-    "flipperFs": info("flipper-storage.bin", 0x690000),
+    "bruce": info("bruce.bin", 0x2E0000),
+    "flipperFs": info("flipper-storage.bin", 0x660000),
     "bruceFs": info("bruce-storage.bin", 0x780000),
 }
 json.dump(m, open(os.path.join(d, "manifest.json"), "w"), indent=2)

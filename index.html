@@ -143,7 +143,7 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
           <span class="tag">Second firmware</span>
           <h3>Load your own app</h3>
           <p>Flash any ESP32-S3 app into either slot. A plain app .bin or a merged "flash at 0x0" image both work; the app is taken out of a merged image for you.</p>
-          <label class="chk" style="align-items:center">Into slot:&nbsp;<select id="slotSel" style="min-height:40px;border-radius:8px;background:#262a31;color:var(--ink);border:1px solid var(--line);padding:6px"><option value="flipper">ota_0 (Flipper, 3.06 MB)</option><option value="bruce">ota_1 (Bruce, 3.38 MB)</option></select></label>
+          <label class="chk" style="align-items:center">Into slot:&nbsp;<select id="slotSel" style="min-height:40px;border-radius:8px;background:#262a31;color:var(--ink);border:1px solid var(--line);padding:6px"><option value="flipper">ota_0 (Flipper, 2.75 MB)</option><option value="bruce">ota_1 (Bruce, 3.50 MB)</option></select></label>
           <input type="file" id="fileB" accept=".bin,application/octet-stream">
           <div class="fileinfo" id="fileBInfo">No file chosen.</div>
           <label class="chk"><input type="checkbox" id="optBootB" checked> Boot this slot when done</label>
@@ -158,7 +158,7 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
         <div class="card">
           <span class="tag">No SD card needed</span>
           <h3>Restore IR files</h3>
-          <p>Rewrites both internal storage areas with the preloaded remotes: Flipper universal TV / AC / Audio / Projector databases plus your 3 remotes, and the same 3 remotes in Bruce's <code>/BruceIR</code>. This erases anything you saved on the device's storage.</p>
+          <p>Rewrites both internal storage areas with the preloaded remotes: Flipper universal TV / AC / Audio / Projector / LEDs databases plus your 3 remotes, and the same 3 remotes in Bruce's <code>/BruceIR</code>. This erases anything you saved on the device's storage.</p>
           <div class="row"><button class="act danger" id="btnRestoreIR" disabled>Restore IR files</button></div>
         </div>
         <div class="card">
@@ -204,7 +204,7 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
       <div>
         <h2>Switching OS on the device</h2>
         <ol class="steps">
-          <li><b>Every boot and restart:</b> a <i>Boot: 1 Flipper / 2 Bruce</i> screen shows for ~3.5 s. Tap <b>G0</b> to move the highlight to Bruce; whatever is highlighted when it counts down boots.</li>
+          <li><b>Every boot and restart:</b> a <i>Boot: 1 Flipper / 2 Bruce</i> screen shows for ~3.5 s. Press <b>1</b> or <b>2</b> to boot that OS at once, <b>Enter</b> for the highlighted one, or tap <b>G0</b> to move the highlight. If you do nothing, the OS you picked last boots.</li>
           <li><b>From Bruce:</b> Config → Power → <i>Boot Flipper</i> reboots into the menu. Restarting Bruce also returns to the menu.</li>
           <li><b>No reflash either way:</b> or use <i>Choose what boots</i> above.</li>
         </ol>

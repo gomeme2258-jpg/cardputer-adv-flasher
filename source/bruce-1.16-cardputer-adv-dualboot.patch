@@ -444,7 +444,7 @@
  
 --- a/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
 +++ b/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,46 @@
 +; Cardputer ADV, no microSD, 2-in-1 CC1101 + NRF24L01 on the EXT 2.54-14P header,
 +; dual app slots (ota_0 = Bruce, ota_1 = second firmware). Hold G0 at power-on to swap slots.
 +;
@@ -469,6 +469,8 @@
 +	${env:m5stack-cardputer.build_flags}
 +	-DADV_NO_SDCARD=1
 +	-DDUAL_BOOT=1
++	; boot-screen version line (overrides the generic "dev")
++	-DBRUCE_VERSION='"1.16 ADV"'
 +	; Flipper (ota_0) owns the boot menu: hand the boot record back on every start,
 +	; no G0 wait (the menu does the choosing), menu entry reboots into Flipper.
 +	-DDUAL_BOOT_HOME_SLOT0=1
@@ -494,16 +496,16 @@
 @@ -0,0 +1,15 @@
 +# BUILD-TIME TABLE FOR BRUCE ONLY - NOT FLASHED.
 +# The device uses the Flipper port's table (partitions_adv_dualboot_8mb.csv), where
-+# Bruce lives in ota_1 @ 0x330000, size 0x360000. PlatformIO sizes the app against the
-+# FIRST app partition, so here ota_0 carries Bruce's real slot size (0x360000).
++# Bruce lives in ota_1 @ 0x2E0000, size 0x380000. PlatformIO sizes the app against the
++# FIRST app partition, so here ota_0 carries Bruce's real slot size (0x380000).
 +# spiffs keeps the real size (0x70000) so `buildfs` makes a correctly sized LittleFS image.
 +# Name,    Type, SubType, Offset,   Size,     Flags
 +nvs,       data, nvs,     0x9000,   0x5000,
 +otadata,   data, ota,     0xe000,   0x2000,
 +phy_init,  data, phy,     0x10000,  0x1000,
 +u2fkeys,   data, nvs,     0x11000,  0x4000,
-+ota_0,     app,  ota_0,   0x20000,  0x360000,
-+ota_1,     app,  ota_1,   0x380000, 0x310000,
-+storage,   data, fat,     0x690000, 0xF0000,
++ota_0,     app,  ota_0,   0x20000,  0x380000,
++ota_1,     app,  ota_1,   0x3A0000, 0x2C0000,
++storage,   data, fat,     0x660000, 0x120000,
 +spiffs,    data, spiffs,  0x780000, 0x70000,
 +coredump,  data, coredump,0x7f0000, 0x10000,

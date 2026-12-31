@@ -16,7 +16,7 @@ t("makeOtadata byte-valid CRC", () => assert.equal(L.crc32le(new Uint8Array([1,0
 t("partition table: ota_0/ota_1/spiffs", () => {
   const p = L.parsePartitions(full.subarray(0x8000, 0x9000)).map(x => [x.label, x.offset, x.size]);
   assert.deepEqual(p.filter(x=>["ota_0","ota_1","spiffs","storage"].includes(x[0])),
-    [["ota_0",0x20000,0x310000],["ota_1",0x330000,0x360000],["storage",0x690000,0xF0000],["spiffs",0x780000,0x70000]]);
+    [["ota_0",0x20000,0x2C0000],["ota_1",0x2E0000,0x380000],["storage",0x660000,0x120000],["spiffs",0x780000,0x70000]]);
   for (const [k, lbl] of [["flipper","ota_0"],["bruce","ota_1"],["flipperFs","storage"],["bruceFs","spiffs"]]) {
     const e = p.find(x => x[0] === lbl); assert.deepEqual([L.LAYOUT[k].offset, L.LAYOUT[k].size], [e[1], e[2]], k);
   }
@@ -24,8 +24,8 @@ t("partition table: ota_0/ota_1/spiffs", () => {
 t("merged image: Flipper at 0x20000, ESP32-S3", () => {
   const i = L.inspectApp(full.subarray(0x20000)); assert.ok(i.ok); assert.equal(i.chipId, 9); console.log("   flipper", i.project, i.version);
 });
-t("merged image: Bruce at 0x330000, ESP32-S3", () => {
-  const i = L.inspectApp(full.subarray(0x330000)); assert.ok(i.ok); assert.equal(i.chipId, 9); console.log("   bruce", i.project, i.version);
+t("merged image: Bruce at 0x2E0000, ESP32-S3", () => {
+  const i = L.inspectApp(full.subarray(0x2E0000)); assert.ok(i.ok); assert.equal(i.chipId, 9); console.log("   bruce", i.project, i.version);
 });
 t("Flipper app fits its slot", () => { const r = L.prepareApp(flip, L.LAYOUT.flipper.size); assert.ok(r.ok, r.error); });
 t("Bruce app fits its slot", () => { const r = L.prepareApp(bruce, L.LAYOUT.bruce.size); assert.ok(r.ok, r.error); });
@@ -37,7 +37,7 @@ t("md5 matches node crypto", () => {
     assert.equal(L.md5hex(d), createHash("md5").update(d).digest("hex"));
 });
 t("full image carries both storage images byte-exact", () => {
-  assert.deepEqual(full.subarray(0x690000, 0x690000 + ffs.length), ffs);
+  assert.deepEqual(full.subarray(0x660000, 0x660000 + ffs.length), ffs);
   assert.deepEqual(full.subarray(0x780000, 0x780000 + bfs.length), bfs);
   assert.equal(ffs.length, L.LAYOUT.flipperFs.size); assert.equal(bfs.length, L.LAYOUT.bruceFs.size);
 });
