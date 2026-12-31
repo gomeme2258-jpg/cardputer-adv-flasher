@@ -69,6 +69,12 @@ ol.steps li{margin-bottom:8px}
 footer{padding-block:30px;color:var(--dim);font-size:14px}
 @media(max-width:600px){table{font-size:13px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+.main-install{border:2px solid var(--acc);margin:18px 0}
+.main-install p{font-size:16px}
+details.advanced{margin-top:8px}
+details.advanced summary{cursor:pointer;font:600 17px "IBM Plex Sans",sans-serif;padding:12px 0;min-height:44px;color:var(--dim)}
+details.advanced summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+details.advanced .grid{margin-top:8px}
 </style>
 </head>
 <body>
@@ -123,20 +129,26 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
 <main>
   <section id="actions">
     <div class="wrap">
-      <h2>What do you want to do?</h2>
       <div class="notice">Can't connect? Bruce runs in USB-HID mode and may not show a serial port. Switch the Cardputer off, <b>hold G0</b>, plug in USB-C or switch it on, then let go. It's now in download mode. Press Connect again.</div>
-      <div class="grid">
-        <div class="card">
-          <span class="tag">First time / recovery</span>
-          <h3>Full install (Flipper + Bruce + IR remotes)</h3>
-          <p>Writes the bootloader, dual-boot partition table, both firmwares and both storage areas with the IR remotes preloaded, then starts at the boot menu. Use this once before anything else.</p>
-          <label class="chk"><input type="checkbox" id="optWipe" checked> Wipe the whole chip first: both slots, saved files and settings. Recommended the first time.</label>
-          <div class="row"><button class="primary act" id="btnFull" disabled>Install</button></div>
-        </div>
+      <div class="card main-install">
+        <span class="tag">The full build: latest version</span>
+        <h2 style="margin:0">Install everything</h2>
+        <p>Flashes exactly what was built, in one 8 MB image: bootloader, dual-boot partition table, <b>Flipper + boot menu</b>, <b>Bruce</b>, and both storage areas with the IR remotes. Nothing is left out and nothing is mixed in from older versions.</p>
+        <dl class="chipinfo" style="margin:0">
+          <dt>Version</dt><dd id="mainVersion">loading…</dd>
+          <dt>Image</dt><dd id="mainImage">-</dd>
+          <dt>SHA-256</dt><dd id="mainSha">-</dd>
+        </dl>
+        <label class="chk"><input type="checkbox" id="optWipe" checked> Wipe the whole chip first (recommended): removes everything old so only this build is on the device.</label>
+        <div class="row"><button class="primary act" id="btnFull" disabled>Install everything (latest)</button><button class="act" id="btnBackup" disabled>Download backup first</button></div>
+      </div>
+      <details class="advanced">
+        <summary>Advanced tools (single OS, custom apps, boot record, IR files, restore)</summary>
+        <div class="grid">
         <div class="card">
           <span class="tag">Keeps the other slot and files</span>
           <h3>Update one OS</h3>
-          <p>Rewrites just one slot and sets it to boot next. The other OS and all stored files stay as they are.</p>
+          <p>Rewrites just one slot from the same latest build and sets it to boot next. Only for when the full build is already installed.</p>
           <div class="row"><button class="act" id="btnUpdateFlipper" disabled>Update Flipper</button><button class="act" id="btnUpdateBruce" disabled>Update Bruce</button></div>
         </div>
         <div class="card">
@@ -152,7 +164,7 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
         <div class="card">
           <span class="tag">No reflash</span>
           <h3>Choose what boots</h3>
-          <p>Rewrites only the 8 KB boot record (otadata), no reflash. <b>Boot Bruce</b> starts Bruce on the next boot; Bruce then hands control back, so the boot menu shows again after that.</p>
+          <p>Rewrites only the 8 KB boot record (otadata). <b>Boot Bruce once</b> starts Bruce on the next boot; Bruce then hands control back, so the boot menu shows again after that.</p>
           <div class="row"><button class="act" id="btnBootA" disabled>Boot menu</button><button class="act" id="btnBootB" disabled>Boot Bruce once</button></div>
         </div>
         <div class="card">
@@ -162,14 +174,15 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
           <div class="row"><button class="act danger" id="btnRestoreIR" disabled>Restore IR files</button></div>
         </div>
         <div class="card">
-          <span class="tag">Do this before experimenting</span>
-          <h3>Backup and restore</h3>
-          <p>Saves all 8 MB of flash to a file: both slots, settings, captures. Takes about 2 minutes. Restore writes a backup back exactly.</p>
+          <span class="tag">Undo</span>
+          <h3>Restore a backup</h3>
+          <p>Writes a full 8 MB backup made with <i>Download backup</i> back to the device exactly.</p>
           <input type="file" id="fileRestore" accept=".bin,application/octet-stream">
           <div class="fileinfo" id="fileRestoreInfo">Restore: no file chosen.</div>
-          <div class="row"><button class="act" id="btnBackup" disabled>Download backup</button><button class="act danger" id="btnRestore" disabled>Restore</button></div>
+          <div class="row"><button class="act danger" id="btnRestore" disabled>Restore</button></div>
         </div>
-      </div>
+        </div>
+      </details>
     </div>
   </section>
 

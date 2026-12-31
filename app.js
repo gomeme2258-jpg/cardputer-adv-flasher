@@ -88,7 +88,8 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
     if (fwCache[key]) return fwCache[key];
     const ent = manifest[key];
     status(`Downloading ${ent.file}`, 0);
-    const res = await fetch("firmware/" + ent.file, { cache: "no-cache" });
+    // Checksum in the URL: a new build is a new URL, so a cached old file can never be flashed.
+    const res = await fetch("firmware/" + ent.file + "?v=" + ent.sha256.slice(0, 16), { cache: "no-store" });
     if (!res.ok) throw new Error(`Download failed: HTTP ${res.status} for ${ent.file}`);
     const total = ent.size;
     const reader = res.body.getReader();
@@ -109,10 +110,18 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
     return (fwCache[key] = out);
   }
 
-  fetch("firmware/manifest.json", { cache: "no-cache" })
+  // Always the latest build: never use a cached manifest.
+  fetch("firmware/manifest.json?t=" + Date.now(), { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-    .then((m) => { manifest = m; $("fwInfo").textContent = `${m.version} (built ${m.built}) \u00b7 Flipper ${fmtSize(m.flipper.size)} + Bruce ${fmtSize(m.bruce.size)} + IR remotes`; refreshButtons(); })
-    .catch((e) => { $("fwInfo").textContent = "manifest.json missing: " + e.message; });
+    .then((m) => {
+      manifest = m;
+      $("fwInfo").textContent = `${m.version} (built ${m.built}) \u00b7 Flipper ${fmtSize(m.flipper.size)} + Bruce ${fmtSize(m.bruce.size)} + IR remotes`;
+      $("mainVersion").textContent = `${m.version} \u2014 latest, built ${m.built}`;
+      $("mainImage").textContent = `${m.full.file}, ${fmtSize(m.full.size)} at 0x0 (Flipper + boot menu, Bruce, both IR storages)`;
+      $("mainSha").textContent = m.full.sha256;
+      refreshButtons();
+    })
+    .catch((e) => { $("fwInfo").textContent = "manifest.json missing: " + e.message; $("mainVersion").textContent = "could not load the latest build: " + e.message; });
 
   // ---------- connect ----------
   async function connect() {
@@ -212,8 +221,9 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
   $("btnConnect").onclick = connect;
   $("btnDisconnect").onclick = async () => { await dropConnection(); status("Disconnected"); screen("Plug in USB-C", "then press Connect", 0, "#333"); };
 
-  $("btnFull").onclick = () => job("Full install", async () => {
+  $("btnFull").onclick = () => job(`Install everything (${manifest.version})`, async () => {
     const full = await getFirmware("full");
+    log(`Flashing the complete build ${manifest.version}: ${manifest.full.file}, SHA-256 ${manifest.full.sha256}`);
     if ($("optWipe").checked) { status("Erasing whole chip (about 30 s)"); screen("Erasing", "whole chip"); }
     await write([{ data: full, address: 0, label: "bootloader + Bruce" }], { eraseAll: $("optWipe").checked });
   });
