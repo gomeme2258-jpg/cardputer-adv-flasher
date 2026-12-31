@@ -1,4 +1,4 @@
-# Cardputer ADV dual-boot v3.1: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
+# Cardputer ADV dual-boot v3.3: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
 ## Flash layout (8 MB)
 | Partition | Offset | Size | Content |
@@ -7,9 +7,9 @@
 | otadata | 0xE000 | 8K | boot record (blank = boot menu) |
 | phy_init | 0x10000 | 4K | |
 | u2fkeys | 0x11000 | 16K | Flipper U2F key store |
-| ota_0 | 0x20000 | 2816K | Flipper port (2.65 MB) + boot menu, ~230 KB free |
-| ota_1 | 0x2E0000 | 3584K | Bruce 1.16 lean (3.30 MB), ~210 KB free |
-| storage (fat) | 0x660000 | 1152K | Flipper /ext: IR databases + your remotes, ~190 KB free |
+| ota_0 | 0x20000 | 2688K | Flipper port (2.65 MB) + boot menu, ~98 KB free |
+| ota_1 | 0x2C0000 | 3840K | Bruce 1.16 ADV with RFID (3.57 MB), ~190 KB free |
+| storage (fat) | 0x680000 | 1024K | Flipper /ext: IR databases + your remotes, ~56 KB free for saves |
 | spiffs | 0x780000 | 448K | Bruce LittleFS: /BruceIR (your 3 remotes) |
 | coredump | 0x7F0000 | 64K | |
 
@@ -43,7 +43,8 @@ boot record back at ota_0 on start, so the next boot shows the menu again.
 - v3.1: boot-menu font generated from the standard 5x7 font (fixes "FliPPer"/"Bruce" glyphs).
 
 ## Bruce changes (vs Bruce 1.16)
-- ADV-only lean build (no LoRa/FM/Ethernet/GPS/RFID/JS), no SD, Hydra 3-band switch in
+- ADV-only lean build (no LoRa/FM/Ethernet/GPS/JS; RFID/NFC kept for Grove PN532 /
+  M5 RFID2 readers since v3.3), no SD, Hydra 3-band switch in
   setMHZ + jammer, MISO release, G15 released on deinit.
 - Hands the boot record back to ota_0 on start; Config > Power > "Boot Flipper".
 - Boot screen version line "1.16 ADV".

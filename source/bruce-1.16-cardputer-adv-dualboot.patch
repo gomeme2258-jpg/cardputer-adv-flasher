@@ -245,8 +245,8 @@
  #endif
 +#if !defined(ADV_LEAN)
          &gpsMenu,
-         &rfidMenu,
 +#endif
+         &rfidMenu,
          &fileMenu,
 -#if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
 +#if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER) && !defined(ADV_LEAN)
@@ -262,9 +262,9 @@
 +#if !defined(ADV_LEAN)
      FMMenu fmMenu;
      GpsMenu gpsMenu;
-+    RFIDMenu rfidMenu;
 +    ScriptsMenu scriptsMenu;
 +#endif
++    RFIDMenu rfidMenu; // kept on ADV: PN532 / M5 RFID2 readers on the Grove port
      IRMenu irMenu;
      NRF24Menu nrf24Menu;
      OthersMenu othersMenu;
@@ -305,32 +305,19 @@
              {"Power Off",
               []() {
                   // Confirmation dialog for power off
---- a/src/core/serial_commands/cli.cpp
-+++ b/src/core/serial_commands/cli.cpp
-@@ -39,7 +39,9 @@
-     createIrCommands(&_cli);
-     createPowerCommands(&_cli);
-     createRfCommands(&_cli);
-+#ifndef ADV_LEAN
-     createRfidCommands(&_cli);
-+#endif
-     createSettingsCommands(&_cli);
-     createStorageCommands(&_cli);
-     createUtilCommands(&_cli);
 --- a/src/core/startup_app.cpp
 +++ b/src/core/startup_app.cpp
-@@ -28,19 +28,23 @@
+@@ -28,7 +28,9 @@
  #ifndef LITE_VERSION
      _startupApps["Brucegotchi"] = []() { brucegotchi_start(); };
      _startupApps["Sniffer"] = []() { sniffer_setup(); };
 +#ifndef ADV_LEAN
      _startupApps["GPS Tracker"] = []() { GPSTracker(); };
++#endif
      _startupApps["PN532 BLE"] = []() { Pn532ble(); };
      _startupApps["PN532 UART"] = []() { PN532KillerTools(); };
  #endif
-+#endif
-     _startupApps["Clock"] = []() { runClockLoop(); };
-     _startupApps["Custom SubGHz"] = []() { sendCustomRF(); };
+@@ -37,10 +39,12 @@
  #if defined(SOC_USB_OTG_SUPPORTED)
      _startupApps["Mass Storage"] = []() { MassStorage(); };
  #endif
@@ -478,7 +465,7 @@
 +	-DDUAL_BOOT_OTHER_NAME='"Boot Flipper"'
 +	; PINGEQUA Hydra RF 3-band antenna switch on G15 (+ CC1101 GDO2)
 +	-DHYDRA_RF_SWITCH_PIN=15
-+	; ADV + Hydra RF only: drop LoRa, FM, Ethernet, GPS, RFID/NFC readers, JS scripts
++	; ADV + Hydra RF: drop LoRa, FM, Ethernet, GPS, JS scripts (RFID/NFC kept: Grove readers)
 +	-DADV_LEAN=1
 +	-DDISABLE_INTERPRETER=1
 +
@@ -496,16 +483,16 @@
 @@ -0,0 +1,15 @@
 +# BUILD-TIME TABLE FOR BRUCE ONLY - NOT FLASHED.
 +# The device uses the Flipper port's table (partitions_adv_dualboot_8mb.csv), where
-+# Bruce lives in ota_1 @ 0x2E0000, size 0x380000. PlatformIO sizes the app against the
-+# FIRST app partition, so here ota_0 carries Bruce's real slot size (0x380000).
++# Bruce lives in ota_1 @ 0x2C0000, size 0x3C0000. PlatformIO sizes the app against the
++# FIRST app partition, so here ota_0 carries Bruce's real slot size (0x3C0000).
 +# spiffs keeps the real size (0x70000) so `buildfs` makes a correctly sized LittleFS image.
 +# Name,    Type, SubType, Offset,   Size,     Flags
 +nvs,       data, nvs,     0x9000,   0x5000,
 +otadata,   data, ota,     0xe000,   0x2000,
 +phy_init,  data, phy,     0x10000,  0x1000,
 +u2fkeys,   data, nvs,     0x11000,  0x4000,
-+ota_0,     app,  ota_0,   0x20000,  0x380000,
-+ota_1,     app,  ota_1,   0x3A0000, 0x2C0000,
-+storage,   data, fat,     0x660000, 0x120000,
++ota_0,     app,  ota_0,   0x20000,  0x3C0000,
++ota_1,     app,  ota_1,   0x3E0000, 0x2A0000,
++storage,   data, fat,     0x680000, 0x100000,
 +spiffs,    data, spiffs,  0x780000, 0x70000,
 +coredump,  data, coredump,0x7f0000, 0x10000,

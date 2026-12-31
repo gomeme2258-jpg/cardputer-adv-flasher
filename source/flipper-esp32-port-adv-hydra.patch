@@ -949,7 +949,7 @@ index 0000000..477653f
 +void boot_picker_run(void);
 diff --git a/partitions_adv_dualboot_8mb.csv b/partitions_adv_dualboot_8mb.csv
 new file mode 100644
-index 0000000..52c5c87
+index 0000000..5ffbc8e
 --- /dev/null
 +++ b/partitions_adv_dualboot_8mb.csv
 @@ -0,0 +1,13 @@
@@ -961,9 +961,9 @@ index 0000000..52c5c87
 +otadata,   data, ota,     0xe000,   0x2000,
 +phy_init,  data, phy,     0x10000,  0x1000,
 +u2fkeys,   data, nvs,     0x11000,  0x4000,
-+ota_0,     app,  ota_0,   0x20000,  0x2C0000,
-+ota_1,     app,  ota_1,   0x2E0000, 0x380000,
-+storage,   data, fat,     0x660000, 0x120000,
++ota_0,     app,  ota_0,   0x20000,  0x2A0000,
++ota_1,     app,  ota_1,   0x2C0000, 0x3C0000,
++storage,   data, fat,     0x680000, 0x100000,
 +spiffs,    data, spiffs,  0x780000, 0x70000,
 +coredump,  data, coredump,0x7f0000, 0x10000,
 diff --git a/sdkconfig.defaults.m5stack_cardputer_adv.hydra b/sdkconfig.defaults.m5stack_cardputer_adv.hydra
