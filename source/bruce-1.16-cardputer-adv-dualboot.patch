@@ -1,0 +1,278 @@
+--- a/platformio.ini
++++ b/platformio.ini
+@@ -202,7 +202,7 @@
+ 	bitbank2/AnimatedGIF
+ 	bitbank2/PNGdec @ ^1.1.2
+ 	ESP32Async/ESPAsyncWebServer
+-	fastled/FastLED @^3.10.3
++	fastled/FastLED @3.10.3 ; pinned: >=3.10.9 uses "template <typename FP>" which breaks with -DFP=1
+ 	jgromes/RadioLib @ ^7.4.0
+ 	; Pinned to fixed commits so upstream changes never break our patches
+ 	; (applied by patch_library_conflicts.py): IRQ-less I2C polling for
+--- a/patch.py
++++ b/patch.py
+@@ -38,25 +38,31 @@
+             % (mcu, mcu, original_file, patched_file)
+         )
+ 
+-    if isfile("%s.old" % (original_file)):
+-        remove("%s.old" % (original_file))
+-
+-    if isfile(original_file):
+-        rename(original_file, "%s.old" % (original_file))
+-    else:
+-        print("Patch: Original file not found")
+-
++    # Only swap libs when objcopy really produced the patched file; otherwise the
++    # original lib disappears and linking fails with "cannot find -lnet80211".
++    # (objcopy fails e.g. when the `pio` command is not on PATH.)
+     if isfile(patched_file):
++        if isfile("%s.old" % (original_file)):
++            remove("%s.old" % (original_file))
++        if isfile(original_file):
++            rename(original_file, "%s.old" % (original_file))
+         rename(patched_file, original_file)
+-    else:
+-        print("Patch: Patched file not found")
+-
+-
+-    def _touch(path):
+-        with open(path, "w") as fp:
+-            fp.write("")
+ 
+-    env.Execute(lambda *args, **kwargs: _touch(patchflag_path))
++        def _touch(path):
++            with open(path, "w") as fp:
++                fp.write("")
++
++        env.Execute(lambda *args, **kwargs: _touch(patchflag_path))
++    elif mcu != "esp32p4":
++        print("Patch: objcopy failed (is `pio` on PATH?) - libnet80211.a left unpatched, will retry next build")
++
++# self-heal a previous broken run: lib moved away but never replaced
++_orig = join(FRAMEWORK_DIR, mcu, "lib", "libnet80211.a")
++if not isfile(_orig) and isfile(_orig + ".old"):
++    rename(_orig + ".old", _orig)
++    if isfile(patchflag_path):
++        remove(patchflag_path)
++    print("Patch: restored libnet80211.a from .old; patch will be re-applied on next build")
+ 
+ 
+ def hash_file(file_path):
+--- a/patch_library_conflicts.py
++++ b/patch_library_conflicts.py
+@@ -8,8 +8,8 @@
+ conflicts = [
+     (
+         ".pio/libdeps/*/ESP8266SAM/src/render.c",
+-        r'static void yield\(\)',
+-        'static void sam_yield()'
++        r'static void yield\((?:void)?\)',  # ESP8266SAM >=1.1 declares yield(void)
++        'static void sam_yield(void)'
+     ),
+     (
+         ".pio/libdeps/*/ESP8266SAM/src/render.c",
+--- a/boards/m5stack-cardputer/interface.cpp
++++ b/boards/m5stack-cardputer/interface.cpp
+@@ -81,12 +81,66 @@
+ ** Location: main.cpp
+ ** Description:   initial setup for the device
+ ***************************************************************************************/
++#ifdef DUAL_BOOT
++#include <esp_ota_ops.h>
++#include <esp_partition.h>
++// Switch to the other app slot (ota_0 <-> ota_1). Returns false if that slot holds no valid app.
++bool dualBootSwitch() {
++    const esp_partition_t *running = esp_ota_get_running_partition();
++    const esp_partition_t *other = esp_ota_get_next_update_partition(running);
++    if (!other) {
++        Serial.println("[DUALBOOT] no second app slot");
++        return false;
++    }
++    esp_app_desc_t desc;
++    if (esp_ota_get_partition_description(other, &desc) != ESP_OK) {
++        Serial.printf("[DUALBOOT] slot %s empty/invalid, staying\n", other->label);
++        return false;
++    }
++    Serial.printf("[DUALBOOT] switching to %s (%s %s)\n", other->label, desc.project_name, desc.version);
++    if (esp_ota_set_boot_partition(other) != ESP_OK) return false;
++    Serial.flush();
++    esp_restart();
++    return true;
++}
++// G0 is a strapping pin: holding it DURING power-on enters ROM download mode.
++// So: switch power on, then press G0 within DUAL_BOOT_WINDOW_MS -> other slot.
++#ifndef DUAL_BOOT_WINDOW_MS
++#define DUAL_BOOT_WINDOW_MS 700
++#endif
++static void dualBootCheck() {
++    pinMode(0, INPUT_PULLUP);
++    uint32_t t = millis();
++    uint32_t low_since = 0;
++    while (millis() - t < DUAL_BOOT_WINDOW_MS || low_since) {
++        if (digitalRead(0) == LOW) {
++            if (!low_since) low_since = millis();
++            if (millis() - low_since >= 150) { // debounced press
++                dualBootSwitch();
++                return;
++            }
++        } else {
++            low_since = 0;
++        }
++        delay(5);
++    }
++}
++#endif
++
+ void _setup_gpio() {
+     //    Keyboard.begin();
++#ifdef DUAL_BOOT
++    dualBootCheck();
++#endif
+     pinMode(0, INPUT);
++#ifndef ADV_NO_SDCARD
+     pinMode(5, OUTPUT);
+     // Set GPIO5 HIGH for SD card compatibility (thx for the tip @bmorcelli & 7h30th3r0n3)
+     digitalWrite(5, HIGH);
++#else
++    // G5 is CC1101 GDO0 on the ADV 2-in-1 module: never drive it.
++    pinMode(5, INPUT);
++#endif
+ }
+ volatile bool kb_interrupt = false;
+ void IRAM_ATTR gpio_isr_handler(void *arg) {
+@@ -133,17 +187,50 @@
+     bruceConfigPins.gps_bus.tx = (gpio_num_t)13;
+     bruceConfigPins.gpsBaudrate = 115200;
+ 
+-    bruceConfigPins.CC1101_bus.sck = (gpio_num_t)40;
+-    bruceConfigPins.CC1101_bus.miso = (gpio_num_t)39;
+-    bruceConfigPins.CC1101_bus.mosi = (gpio_num_t)14;
+-    bruceConfigPins.CC1101_bus.cs = (gpio_num_t)13;
+-    bruceConfigPins.CC1101_bus.io0 = (gpio_num_t)5;
+-
+-    bruceConfigPins.NRF24_bus.sck = (gpio_num_t)40;
+-    bruceConfigPins.NRF24_bus.miso = (gpio_num_t)39;
+-    bruceConfigPins.NRF24_bus.mosi = (gpio_num_t)14;
+-    bruceConfigPins.NRF24_bus.cs = (gpio_num_t)6;
+-    bruceConfigPins.NRF24_bus.io0 = (gpio_num_t)4;
++    // ADV EXT 2.54-14P header radio pins. Override from the env with -DADV_* flags
++    // if your 2-in-1 CC1101/NRF24 board is wired differently.
++#ifndef ADV_RADIO_SCK
++#define ADV_RADIO_SCK 40
++#endif
++#ifndef ADV_RADIO_MISO
++#define ADV_RADIO_MISO 39
++#endif
++#ifndef ADV_RADIO_MOSI
++#define ADV_RADIO_MOSI 14
++#endif
++#ifndef ADV_CC1101_CS
++#define ADV_CC1101_CS 13
++#endif
++#ifndef ADV_CC1101_GDO0
++#define ADV_CC1101_GDO0 5
++#endif
++#ifndef ADV_NRF24_CS
++#define ADV_NRF24_CS 6
++#endif
++#ifndef ADV_NRF24_CE
++#define ADV_NRF24_CE 4
++#endif
++    bruceConfigPins.CC1101_bus.sck = (gpio_num_t)ADV_RADIO_SCK;
++    bruceConfigPins.CC1101_bus.miso = (gpio_num_t)ADV_RADIO_MISO;
++    bruceConfigPins.CC1101_bus.mosi = (gpio_num_t)ADV_RADIO_MOSI;
++    bruceConfigPins.CC1101_bus.cs = (gpio_num_t)ADV_CC1101_CS;
++    bruceConfigPins.CC1101_bus.io0 = (gpio_num_t)ADV_CC1101_GDO0;
++
++    bruceConfigPins.NRF24_bus.sck = (gpio_num_t)ADV_RADIO_SCK;
++    bruceConfigPins.NRF24_bus.miso = (gpio_num_t)ADV_RADIO_MISO;
++    bruceConfigPins.NRF24_bus.mosi = (gpio_num_t)ADV_RADIO_MOSI;
++    bruceConfigPins.NRF24_bus.cs = (gpio_num_t)ADV_NRF24_CS;
++    bruceConfigPins.NRF24_bus.io0 = (gpio_num_t)ADV_NRF24_CE;
++
++#ifdef ADV_NO_SDCARD
++    // No microSD fitted: the shared SPI bus belongs to the radios only.
++    bruceConfigPins.SDCARD_bus.sck = GPIO_NUM_NC;
++    bruceConfigPins.SDCARD_bus.miso = GPIO_NUM_NC;
++    bruceConfigPins.SDCARD_bus.mosi = GPIO_NUM_NC;
++    bruceConfigPins.SDCARD_bus.cs = GPIO_NUM_NC;
++    // GPS default (RX15/TX13) collides with CC1101 CS on G13 -> move GPS TX to Grove G1, RX to G15
++    bruceConfigPins.gps_bus.tx = (gpio_num_t)1;
++#endif
+ 
+     pinMode(bruceConfigPins.NRF24_bus.cs, OUTPUT);
+     pinMode(bruceConfigPins.CC1101_bus.cs, OUTPUT);
+--- a/src/core/menu_items/ConfigMenu.cpp
++++ b/src/core/menu_items/ConfigMenu.cpp
+@@ -9,6 +9,9 @@
+ #ifdef HAS_RGB_LED
+ #include "core/led_control.h"
+ #endif
++#ifdef DUAL_BOOT
++bool dualBootSwitch(); // boards/m5stack-cardputer/interface.cpp
++#endif
+ 
+ /*********************************************************************
+ **  Function: optionsMenu
+@@ -240,6 +243,12 @@
+             {"Deep Sleep", goToDeepSleep          },
+             {"Sleep",      setSleepMode           },
+             {"Restart",    []() { ESP.restart(); }},
++#ifdef DUAL_BOOT
++            {"Boot Slot B",
++             []() {
++                 if (!dualBootSwitch()) displayError("Slot B is empty", true);
++             }                                    },
++#endif
+             {"Power Off",
+              []() {
+                  // Confirmation dialog for power off
+--- a/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
++++ b/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
+@@ -0,0 +1,34 @@
++; Cardputer ADV, no microSD, 2-in-1 CC1101 + NRF24L01 on the EXT 2.54-14P header,
++; dual app slots (ota_0 = Bruce, ota_1 = second firmware). Hold G0 at power-on to swap slots.
++;
++; EXT header radio wiring (shared SPI, separate CS):
++;   SCK  G40 | MOSI G14 | MISO G39
++;   CC1101: CS G13, GDO0 G5      NRF24: CS G6, CE G4
++; Change the ADV_* flags below if your 2-in-1 board is wired differently.
++
++[env:m5stack-cardputer-adv-dualboot]
++extends = env:m5stack-cardputer
++board = m5stack-cardputer-adv
++board_build.partitions = boards/m5stack-cardputer/cardputer_adv_dualboot_8Mb.csv
++
++; drop SD card pins (-> -1, SD never probed)
++build_unflags =
++	-DSDCARD_CS=12
++	-DSDCARD_SCK=40
++	-DSDCARD_MISO=39
++	-DSDCARD_MOSI=14
++
++build_flags =
++	${env:m5stack-cardputer.build_flags}
++	-DADV_NO_SDCARD=1
++	-DDUAL_BOOT=1
++
++	; radio pins are forced at boot in interface.cpp (_post_setup_gpio) from these:
++	-DADV_RADIO_SCK=40
++	-DADV_RADIO_MOSI=14
++	-DADV_RADIO_MISO=39
++	-DADV_CC1101_CS=13
++	-DADV_CC1101_GDO0=5
++	-DADV_NRF24_CS=6
++	-DADV_NRF24_CE=4
++
+--- a/boards/m5stack-cardputer/cardputer_adv_dualboot_8Mb.csv
++++ b/boards/m5stack-cardputer/cardputer_adv_dualboot_8Mb.csv
+@@ -0,0 +1,8 @@
++# Cardputer ADV 8MB, no SD: Bruce (ota_0) + second firmware (ota_1) + LittleFS storage
++# Name,   Type, SubType, Offset,   Size,     Flags
++nvs,      data, nvs,     0x9000,   0x5000,
++otadata,  data, ota,     0xE000,   0x2000,
++app0,     app,  ota_0,   0x10000,  0x440000,
++app1,     app,  ota_1,   0x450000, 0x280000,
++spiffs,   data, spiffs,  0x6D0000, 0x120000,
++coredump, data, coredump,0x7F0000, 0x10000,

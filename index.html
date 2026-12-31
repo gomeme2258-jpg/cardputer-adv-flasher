@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cardputer ADV dual-boot flasher</title>
+<meta name="description" content="Flash Bruce 1.16 for the M5Stack Cardputer ADV (no SD card, CC1101 + NRF24, two app slots) straight from Chrome over USB.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#121417;--panel:#1b1e23;--line:#2c3138;--ink:#eceae6;--dim:#a3a7ad;--acc:#ff7a1a;--ok:#2fd1b0;--bad:#ff5a52;--warn:#ffd24a;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Chakra Petch",system-ui,sans-serif;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:16px}
+h3{font-size:20px}
+a{color:var(--acc)}
+code,pre,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+code{overflow-wrap:anywhere;font-size:14px;background:#0c0d0f;padding:1px 5px;border-radius:4px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header.hero{background:linear-gradient(180deg,#191c21,var(--bg));border-bottom:1px solid var(--line)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:40px;align-items:center;padding-block:40px}
+@media(max-width:860px){.hero .wrap{grid-template-columns:minmax(0,1fr)}}
+.lede{color:var(--dim);font-size:17px;max-width:60ch;margin:14px 0 22px}
+#device{width:100%;height:auto;display:block;filter:drop-shadow(0 24px 40px #0008)}
+button,.btn{font:600 16px "IBM Plex Sans",sans-serif;min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--line);background:#262a31;color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.primary{background:var(--acc);border-color:var(--acc);color:#1a0d02}
+button.danger{border-color:#5a2a28}
+button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.chipinfo{margin-top:18px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;font-size:15px}
+.chipinfo dt{color:var(--dim)}
+.chipinfo dd{margin:0;font-family:"IBM Plex Mono",monospace;overflow-wrap:anywhere}
+.notice{border-left:4px solid var(--warn);background:#2a2516;padding:12px 16px;border-radius:6px;margin:16px 0;font-size:15px}
+.notice.bad{border-color:var(--bad);background:#2b1817}
+.notice[hidden]{display:none}
+main section{padding-block:40px;border-bottom:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;display:flex;flex-direction:column;gap:12px}
+.card p{margin:0;color:var(--dim);font-size:15px}
+.card .row{margin-top:auto}
+.tag{font-size:13px;color:var(--acc);font-weight:600}
+label.chk{display:flex;gap:10px;align-items:flex-start;font-size:15px;cursor:pointer}
+label.chk input{width:20px;height:20px;margin-top:2px;accent-color:var(--acc)}
+input[type=file]{font-size:15px;color:var(--dim);max-width:100%}
+input[type=file]::file-selector-button{font:600 15px "IBM Plex Sans";min-height:40px;border-radius:8px;border:1px solid var(--line);background:#262a31;color:var(--ink);padding:6px 14px;margin-right:10px;cursor:pointer}
+.fileinfo{font-size:14px;font-family:"IBM Plex Mono",monospace;color:var(--dim);overflow-wrap:anywhere}
+.fileinfo.ok{color:var(--ok)}.fileinfo.bad{color:var(--bad)}
+.progress{position:sticky;bottom:0;z-index:5;background:#0d0f12ee;border-top:1px solid var(--line);backdrop-filter:blur(6px)}
+.progress .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding-block:12px}
+.bar{height:10px;background:#262a31;border-radius:6px;overflow:hidden;grid-column:1/-1}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+#status{font-weight:600}
+#pct{font-family:"IBM Plex Mono",monospace;color:var(--dim)}
+pre#log,pre#console{background:#0b0c0e;border:1px solid var(--line);border-radius:12px;padding:14px;height:300px;overflow:auto;font-size:13px;line-height:1.45;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:600}
+td.pin{font-family:"IBM Plex Mono",monospace;color:var(--acc);font-weight:600}
+.scroll{overflow-x:auto}
+ol.steps{padding-left:22px;margin:0}
+ol.steps li{margin-bottom:8px}
+footer{padding-block:30px;color:var(--dim);font-size:14px}
+@media(max-width:600px){table{font-size:13px}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <svg id="device" viewBox="0 0 840 540" role="img" aria-label="Cardputer ADV showing flasher status">
+      <defs>
+        <linearGradient id="body" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a3f47"/><stop offset="1" stop-color="#23272d"/></linearGradient>
+        <linearGradient id="scr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d1a17"/><stop offset="1" stop-color="#06100e"/></linearGradient>
+      </defs>
+      <rect x="20" y="20" width="800" height="500" rx="38" fill="url(#body)" stroke="#4a5059" stroke-width="3"/>
+      <rect x="40" y="40" width="760" height="190" rx="22" fill="#15181c"/>
+      <rect x="250" y="58" width="340" height="154" rx="8" fill="#000" stroke="#2d333a" stroke-width="3"/>
+      <rect x="262" y="70" width="316" height="130" rx="3" fill="url(#scr)"/>
+      <text id="scrTitle" x="276" y="100" fill="#ff7a1a" font-family="IBM Plex Mono,monospace" font-size="18" font-weight="600">BRUCE ADV</text>
+      <text id="scrLine1" x="276" y="130" fill="#d9fff4" font-family="IBM Plex Mono,monospace" font-size="16">Plug in USB-C</text>
+      <text id="scrLine2" x="276" y="154" fill="#7fb7aa" font-family="IBM Plex Mono,monospace" font-size="14">then press Connect</text>
+      <rect x="276" y="172" width="288" height="12" rx="3" fill="#163029"/>
+      <rect id="scrBar" x="276" y="172" width="0" height="12" rx="3" fill="#2fd1b0"/>
+      <circle cx="105" cy="135" r="34" fill="#2a2f36" stroke="#4a5059" stroke-width="3"/>
+      <text x="105" y="141" text-anchor="middle" fill="#a3a7ad" font-family="Chakra Petch,sans-serif" font-size="16" font-weight="700">G0</text>
+      <circle id="led" cx="740" cy="90" r="9" fill="#333"/>
+      <g fill="#a3a7ad" font-family="IBM Plex Mono,monospace" font-size="12">
+        <text x="690" y="150">EXT 14P</text>
+      </g>
+      <rect x="660" y="160" width="110" height="18" rx="3" fill="#0f1114" stroke="#4a5059"/>
+      <g id="pins" fill="#c8a24a"></g>
+      <g id="keys"></g>
+    </svg>
+    <div>
+      <h1>Flash the Cardputer ADV from Chrome</h1>
+      <p class="lede">Bruce 1.16 built for the ADV with no SD card, the CC1101 + NRF24 2-in-1 on the EXT header, and two app slots. Install it, update it, load a second firmware into slot B and pick which one boots. You only need a USB-C cable.</p>
+      <div class="notice bad" id="noSerial" hidden>This browser has no Web Serial. Open this page in desktop <b>Chrome</b> or <b>Edge</b>, served over https:// or http://localhost. It won't work inside an embedded preview frame either.</div>
+      <div class="row">
+        <button class="primary" id="btnConnect">Connect</button>
+        <button id="btnDisconnect" disabled>Disconnect</button>
+        <label class="chk" style="align-items:center"><input type="checkbox" id="allPorts"> Show all serial ports</label>
+      </div>
+      <dl class="chipinfo" id="chipinfo">
+        <dt>Firmware</dt><dd id="fwInfo">loading manifest…</dd>
+        <dt>Device</dt><dd id="devChip">not connected</dd>
+        <dt>Flash</dt><dd id="devFlash">-</dd>
+        <dt>MAC</dt><dd id="devMac">-</dd>
+        <dt>Boots next</dt><dd id="devBoot">-</dd>
+        <dt>Slot B</dt><dd id="devSlotB">-</dd>
+      </dl>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section id="actions">
+    <div class="wrap">
+      <h2>What do you want to do?</h2>
+      <div class="notice">Can't connect? Bruce runs in USB-HID mode and may not show a serial port. Switch the Cardputer off, <b>hold G0</b>, plug in USB-C or switch it on, then let go. It's now in download mode. Press Connect again.</div>
+      <div class="grid">
+        <div class="card">
+          <span class="tag">First time / recovery</span>
+          <h3>Full install</h3>
+          <p>Writes the bootloader, the dual-slot partition table and Bruce, then boots Bruce. Use this once before anything else.</p>
+          <label class="chk"><input type="checkbox" id="optWipe" checked> Wipe the whole chip first: slot B, saved files and settings. Recommended the first time.</label>
+          <div class="row"><button class="primary act" id="btnFull" disabled>Install</button></div>
+        </div>
+        <div class="card">
+          <span class="tag">Keeps slot B and your files</span>
+          <h3>Update Bruce only</h3>
+          <p>Rewrites only slot A (0x10000) and sets Bruce to boot next. Slot B and internal storage stay as they are.</p>
+          <div class="row"><button class="act" id="btnUpdate" disabled>Update Bruce</button></div>
+        </div>
+        <div class="card">
+          <span class="tag">Second firmware</span>
+          <h3>Load slot B</h3>
+          <p>Any ESP32-S3 app up to 2.5 MB. A plain app .bin and a merged "flash at 0x0" image both work; the app is taken out of a merged image for you.</p>
+          <input type="file" id="fileB" accept=".bin,application/octet-stream">
+          <div class="fileinfo" id="fileBInfo">No file chosen.</div>
+          <label class="chk"><input type="checkbox" id="optBootB" checked> Boot slot B when done</label>
+          <div class="row"><button class="act" id="btnSlotB" disabled>Write slot B</button></div>
+        </div>
+        <div class="card">
+          <span class="tag">No reflash</span>
+          <h3>Choose what boots</h3>
+          <p>Rewrites only the 8 KB boot record (otadata). Use this to get back to Bruce from any slot B firmware, even one with no switch of its own.</p>
+          <div class="row"><button class="act" id="btnBootA" disabled>Boot Bruce</button><button class="act" id="btnBootB" disabled>Boot slot B</button></div>
+        </div>
+        <div class="card">
+          <span class="tag">Do this before experimenting</span>
+          <h3>Backup and restore</h3>
+          <p>Saves all 8 MB of flash to a file: both slots, settings, captures. Takes about 2 minutes. Restore writes a backup back exactly.</p>
+          <input type="file" id="fileRestore" accept=".bin,application/octet-stream">
+          <div class="fileinfo" id="fileRestoreInfo">Restore: no file chosen.</div>
+          <div class="row"><button class="act" id="btnBackup" disabled>Download backup</button><button class="act danger" id="btnRestore" disabled>Restore</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="logs">
+    <div class="wrap two">
+      <div>
+        <h2>Flash log</h2>
+        <pre id="log" aria-live="polite"></pre>
+      </div>
+      <div>
+        <h2>Serial console</h2>
+        <div class="row" style="margin-bottom:10px">
+          <button id="btnMon">Open console (115200)</button>
+          <button id="btnMonReset" disabled>Reset device</button>
+          <button id="btnMonClear">Clear</button>
+        </div>
+        <pre id="console"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="pins-help">
+    <div class="wrap two">
+      <div>
+        <h2>2-in-1 radio wiring</h2>
+        <div class="scroll"><table>
+          <thead><tr><th>Signal</th><th>CC1101</th><th>NRF24L01</th></tr></thead>
+          <tbody id="pinRows"></tbody>
+        </table></div>
+        <p style="color:var(--dim);font-size:15px">One shared SPI bus with a separate CS for each radio. There's no SD card, so nothing else uses the bus. Don't fit the LoRa CAP at the same time, because it also uses G4 and G5.</p>
+      </div>
+      <div>
+        <h2>Switching slots on the device</h2>
+        <ol class="steps">
+          <li><b>From Bruce:</b> Config → Power → <i>Boot Slot B</i>.</li>
+          <li><b>Quick switch:</b> switch on, then press G0 within 0.7 s. Don't hold G0 while switching on, because that enters download mode.</li>
+          <li><b>Back from slot B:</b> connect here and press <i>Boot Bruce</i>. Nothing else gets rewritten.</li>
+        </ol>
+        <h3 style="margin-top:24px">Flash layout</h3>
+        <div class="scroll"><table><tbody id="layoutRows"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="progress">
+  <div class="wrap">
+    <span id="status">Idle</span><span id="pct"></span>
+    <div class="bar"><i id="barFill"></i></div>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">Firmware built from the open-source Bruce project (AGPL-3.0), 1.16, patched for the Cardputer ADV dual-boot layout. Flashing by esptool-js 0.7.1 (Apache-2.0), served locally from <code>vendor/</code>. Flashing rewrites your device's memory, so make a backup first.</div>
+</footer>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

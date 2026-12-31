@@ -1,0 +1,18 @@
+{
+  "name": "Bruce 1.16 - Cardputer ADV dual-boot (no SD, CC1101 + NRF24)",
+  "version": "1.16-adv-dualboot",
+  "built": "2026-12-31",
+  "chip": "ESP32-S3",
+  "full": {
+    "file": "full.bin",
+    "size": 4156080,
+    "sha256": "f564277745bd8513bfb973ba24d418b941d001ef0430fdc9bfa30f7bdec9e36a",
+    "offset": 0
+  },
+  "bruce": {
+    "file": "bruce.bin",
+    "size": 4090544,
+    "sha256": "90e2d4a6058a8672cfc0c3f7df5a5dbec880f20b8808a75f48c392907de84de0",
+    "offset": 65536
+  }
+}
