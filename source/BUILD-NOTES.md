@@ -1,5 +1,13 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.20 — Flipper is now Sub-GHz only; BLE spam moves to Bruce
+- Removed Bluetooth (ble_spam) from the Flipper menu. The ESP32 port's BLE spam uses Bluedroid and
+  would not reliably produce phone popups; Bruce's BLE spam (NimBLE, proven on this chip) is the
+  working path and is already in the dual-boot. So: Flipper = Sub-GHz, Bruce = BLE spam (+ its RF).
+- Flipper menu now shows only Sub-GHz (built for the 2-in-1 CC1101 with the Hydra band switch and
+  the on-open "CC1101 detected?" check from r19).
+- Boot/crash screens show r20. Bruce unchanged (r8).
+
 ## v3.19 — Sub-GHz shows whether the 2-in-1 CC1101 is detected
 - Confirmed the uploaded "...-main.zip" is the same upstream; our Bluetooth and Sub-GHz are already
   built from it plus the 2-in-1 adaptations, and are ahead of it (upstream does not fully drive the
