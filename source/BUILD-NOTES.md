@@ -1,5 +1,19 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.6 — from the second round of on-device testing (video + report)
+- Bruce "LittleFS is Full" red screen no longer blocks boot. checkLittleFsSize() previously
+  showed a full-screen error and WAITED for a keypress whenever free space read < 4096 B
+  (which also happens if the FS reports wrong). It now never hard-stops: if LittleFS is
+  mounted it proceeds and uses it; if it is not mounted it shows a brief non-blocking warning
+  and boots with defaults. It also logs "checkLittleFsSize: total=.. used=.. free=.." at 115200.
+- Bruce boot/version now reads "1.16 ADV-r6" so the build on the device is visible at a glance.
+- Flipper: the "Bluetooth" app (ble_spam, a BLE-spam attack tool) is removed — its BLE profile
+  start crashed the firmware when opened on the ADV. Flipper menu is now Sub-GHz, Infrared,
+  Bad USB, Clock.
+- If after flashing v3.6 Bruce STILL shows a blocking "LittleFS is Full" screen, the device is
+  not running this build (the blocking path no longer exists) — reflash with Install everything
+  + wipe, and check the boot screen reads "ADV-r6".
+
 ## v3.5 — Infrared added to Flipper
 - Root cause of Flipper's limited app menu: main/CMakeLists.txt defaulted FLIPPER_BOARD to
   "waveshare_c6_1.9" at the app-registry generate step (the -D board did not reach it), and

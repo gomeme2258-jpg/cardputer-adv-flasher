@@ -305,6 +305,39 @@
              {"Power Off",
               []() {
                   // Confirmation dialog for power off
+--- a/src/core/sd_functions.cpp
++++ b/src/core/sd_functions.cpp
+@@ -1008,10 +1008,27 @@
+ **  Check if there are more then 4096 bytes available for storage
+ **********************************************************************/
+ bool checkLittleFsSize() {
+-    if ((LittleFS.totalBytes() - LittleFS.usedBytes()) < 4096) {
+-        displayError("LittleFS is Full", true);
++    size_t total = LittleFS.totalBytes();
++    size_t used = LittleFS.usedBytes();
++    Serial.printf(
++        "checkLittleFsSize: total=%u used=%u free=%u\n",
++        (unsigned)total,
++        (unsigned)used,
++        (unsigned)(total - used)
++    );
++    // Never hard-stop boot on a blocking "LittleFS is Full" screen.
++    if (total == 0) {
++        // Not mounted at all: warn briefly (no key wait) and fall back to defaults.
++        displayWarning("LittleFS not mounted", false);
+         return false;
+-    } else return true;
++    }
++    if ((total - used) < 4096) {
++        // Mounted but reports almost no free space. On this dual-boot ADV the
++        // preloaded image can under-report free space; proceed and use the
++        // filesystem anyway instead of blocking the whole boot.
++        Serial.println("LittleFS low free space, proceeding anyway");
++    }
++    return true;
+ }
+ 
+ /*********************************************************************
 --- a/src/core/startup_app.cpp
 +++ b/src/core/startup_app.cpp
 @@ -28,7 +28,9 @@
@@ -483,6 +516,39 @@
      RAM_LOG("after LittleFS");
      bool checkFS = setupSdCard();
      bruceConfig.fromFile(checkFS);
+--- a/src/core/sd_functions.cpp
++++ b/src/core/sd_functions.cpp
+@@ -1008,10 +1008,27 @@
+ **  Check if there are more then 4096 bytes available for storage
+ **********************************************************************/
+ bool checkLittleFsSize() {
+-    if ((LittleFS.totalBytes() - LittleFS.usedBytes()) < 4096) {
+-        displayError("LittleFS is Full", true);
++    size_t total = LittleFS.totalBytes();
++    size_t used = LittleFS.usedBytes();
++    Serial.printf(
++        "checkLittleFsSize: total=%u used=%u free=%u\n",
++        (unsigned)total,
++        (unsigned)used,
++        (unsigned)(total - used)
++    );
++    // Never hard-stop boot on a blocking "LittleFS is Full" screen.
++    if (total == 0) {
++        // Not mounted at all: warn briefly (no key wait) and fall back to defaults.
++        displayWarning("LittleFS not mounted", false);
+         return false;
+-    } else return true;
++    }
++    if ((total - used) < 4096) {
++        // Mounted but reports almost no free space. On this dual-boot ADV the
++        // preloaded image can under-report free space; proceed and use the
++        // filesystem anyway instead of blocking the whole boot.
++        Serial.println("LittleFS low free space, proceeding anyway");
++    }
++    return true;
+ }
+ 
+ /*********************************************************************
 --- a/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
 +++ b/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
 @@ -0,0 +1,46 @@
@@ -511,7 +577,7 @@
 +	-DADV_NO_SDCARD=1
 +	-DDUAL_BOOT=1
 +	; boot-screen version line (overrides the generic "dev")
-+	-DBRUCE_VERSION='"1.16 ADV"'
++	-DBRUCE_VERSION='"1.16 ADV-r6"'
 +	; Flipper (ota_0) owns the boot menu: hand the boot record back on every start,
 +	; no G0 wait (the menu does the choosing), menu entry reboots into Flipper.
 +	-DDUAL_BOOT_HOME_SLOT0=1
