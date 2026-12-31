@@ -1,5 +1,15 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.18 — Flipper stripped to Bluetooth + Sub-GHz (frees memory for BLE)
+- Per request, removed Infrared, Clock and Bad USB from the Flipper menu. Flipper now shows only
+  Bluetooth (ble_spam) and Sub-GHz. (The internal JS IR/SubGHz bindings stay compiled -- they add
+  no menu entry -- because the JS engine references them by board capability.)
+- On the uploaded "...-main.zip": it is the upstream baseline; its Bluetooth is the OLDER version
+  (thread + stop/start per packet). This build keeps our newer BLE path (continuous advertising,
+  memory pre-flight, no task creation), which is ahead of it. The real BLE benefit here is the
+  extra free heap from dropping the other apps.
+- Boot/crash screens show r18. Bruce unchanged (r8).
+
 ## v3.17 — Sub-GHz "Read" crash fixed (oversized RX buffer) + same fix for Infrared
 - Decoded from the device: Sub-GHz Read crashed at xStreamBufferGenericCreateStatic (stream_buffer.c)
   -> assert on a NULL storage area. subghz_worker allocated sizeof(LevelDuration)*4096 = 16 KB
