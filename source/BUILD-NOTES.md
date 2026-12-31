@@ -1,5 +1,17 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.7 — diagnostics round (fixes were still missing the real cause)
+- Bruce: on confirmation it is "LittleFS not mounted" (mount AND format both fail with ~130 KB
+  free heap and a correct partition table), begin_storage() now runs a direct esp_littlefs probe
+  and shows the exact result on screen ("LFS diag r7": partition found?, esp_err_t from mount,
+  format and remount, partition size, free heap) and logs "[LFSDIAG] ..." at 115200. Bruce still
+  boots through (non-blocking). Version "1.16 ADV-r7".
+- Flipper: Bluetooth (ble_spam) brought back. Added a NULL-alloc guard so it returns to the menu
+  instead of crashing on OOM, and logs free heap on open. The firmware already saves an ELF
+  coredump to flash at 0x7F0000 on any panic.
+- Site: new "Download crash log" button reads that coredump partition so a Flipper crash can be
+  captured and its backtrace decoded. Reproduce the crash, then download before reflashing.
+
 ## v3.6 — from the second round of on-device testing (video + report)
 - Bruce "LittleFS is Full" red screen no longer blocks boot. checkLittleFsSize() previously
   showed a full-screen error and WAITED for a keypress whenever free space read < 4096 B

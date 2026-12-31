@@ -1,3 +1,31 @@
+diff --git a/applications/main/ble_spam/ble_spam_app.c b/applications/main/ble_spam/ble_spam_app.c
+index aa4f382..c4c75f3 100644
+--- a/applications/main/ble_spam/ble_spam_app.c
++++ b/applications/main/ble_spam/ble_spam_app.c
+@@ -28,7 +28,12 @@ static void ble_spam_tick_event_callback(void* context) {
+ }
+ 
+ static BleSpamApp* ble_spam_app_alloc(void) {
++    FURI_LOG_I("BleSpam", "alloc: free heap=%u", (unsigned)memmgr_get_free_heap());
+     BleSpamApp* app = malloc(sizeof(BleSpamApp));
++    if(!app) {
++        FURI_LOG_E("BleSpam", "alloc failed (out of memory)");
++        return NULL;
++    }
+ 
+     app->gui = furi_record_open(RECORD_GUI);
+ 
+@@ -143,6 +148,10 @@ int32_t ble_spam_app(void* args) {
+     UNUSED(args);
+     ble_uuid_db_init();
+     BleSpamApp* app = ble_spam_app_alloc();
++    if(!app) {
++        ble_uuid_db_deinit();
++        return 0; // out of memory: return to menu instead of crashing
++    }
+ 
+     scene_manager_next_scene(app->scene_manager, BleSpamSceneMain);
+     view_dispatcher_run(app->view_dispatcher);
 diff --git a/components/furi_hal/CMakeLists.txt b/components/furi_hal/CMakeLists.txt
 index 24025d8..cb0ba28 100644
 --- a/components/furi_hal/CMakeLists.txt
@@ -541,7 +569,7 @@ index 589e67c..6455940 100644
 +    return false;
 +}
 diff --git a/fam_config.py b/fam_config.py
-index 030cfb2..10fe068 100644
+index 030cfb2..e9e8205 100644
 --- a/fam_config.py
 +++ b/fam_config.py
 @@ -52,10 +52,13 @@ APPS = [
@@ -593,7 +621,7 @@ index 030cfb2..10fe068 100644
 +#    this layout is Bruce: it would silently replace Bruce. Never ship it here.
 +_boards_adv_dualboot = {"m5stack_cardputer_adv"}
 +if _board in _boards_adv_dualboot:
-+    APPS = [a for a in APPS if a not in ("wlan", "streaming", "ota_updater", "ble_spam")]  # ble_spam (BLE-spam) crashes on open on the ADV and is an attack tool
++    APPS = [a for a in APPS if a not in ("wlan", "streaming", "ota_updater")]
  # (wolf3d und doom stehen nicht in APPS — externer FAP-Pfad. Block bleibt für Klarheit.)
  
  EXTRA_EXT_APPS = []

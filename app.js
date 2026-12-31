@@ -281,6 +281,23 @@ import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize
   $("btnBootA").onclick = () => job("Boot Flipper", () => write([{ data: makeOtadata(SLOT.flipper), address: LAYOUT.otadata.offset, label: "boot record" }]));
   $("btnBootB").onclick = () => job("Boot Bruce", () => write([{ data: makeOtadata(SLOT.bruce), address: LAYOUT.otadata.offset, label: "boot record" }]));
 
+  $("btnCrashLog").onclick = () => job("Download crash log", async () => {
+    // Coredump partition (ELF format) lives at 0x7F0000, 64 KB.
+    const data = await loader.readFlash(0x7F0000, 0x10000, (_p, got) => {
+      status(`Reading crash log (${fmtSize(got)})`, got / 0x10000);
+    });
+    // Empty when no crash has been saved (all 0xFF).
+    const allFF = data.every((b) => b === 0xff);
+    if (allFF) { log("No crash log present (device has not panicked since last erase)."); screen("No crash", "log saved"); return; }
+    log(`Crash log ${fmtSize(data.length)}, MD5 ${md5hex(data)} — send this file to decode the backtrace.`);
+    const mac = $("devMac").textContent.replace(/:/g, "");
+    const a2 = document.createElement("a");
+    a2.href = URL.createObjectURL(new Blob([data], { type: "application/octet-stream" }));
+    a2.download = `cardputer-adv-crashlog-${mac}.bin`;
+    document.body.append(a2); a2.click(); a2.remove();
+    setTimeout(() => URL.revokeObjectURL(a2.href), 10000);
+  });
+
   $("btnBackup").onclick = () => job("Backup", async () => {
     const size = LAYOUT.flashSize;
     const t0 = performance.now();
