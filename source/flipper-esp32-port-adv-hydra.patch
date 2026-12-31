@@ -39,6 +39,49 @@ index aa4f382..c4c75f3 100644
  
      scene_manager_next_scene(app->scene_manager, BleSpamSceneMain);
      view_dispatcher_run(app->view_dispatcher);
+diff --git a/applications/main/ble_spam/ble_spam_hal.c b/applications/main/ble_spam/ble_spam_hal.c
+index b78631e..1e3fa3e 100644
+--- a/applications/main/ble_spam/ble_spam_hal.c
++++ b/applications/main/ble_spam/ble_spam_hal.c
+@@ -1,6 +1,7 @@
+ #include "ble_spam_hal.h"
+ 
+ #include <esp_bt.h>
++#include <esp_heap_caps.h>
+ #include <esp_bt_main.h>
+ #include <esp_gap_ble_api.h>
+ #include <esp_log.h>
+@@ -51,6 +52,13 @@ static void spam_gap_event_handler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_
+     }
+ }
+ 
++/* The BLE controller + Bluedroid need a large, fairly contiguous slice of the
++ * internal heap. On a no-PSRAM board, if it is not there, the controller's own
++ * allocations abort (reboot) instead of returning an error. Refuse up front with
++ * a clean false so the app shows a message and returns to the menu. */
++#define BLE_SPAM_MIN_LARGEST_BLOCK (34 * 1024)
++#define BLE_SPAM_MIN_FREE_HEAP (70 * 1024)
++
+ bool ble_spam_hal_start(void) {
+     ESP_LOGI(TAG, "Starting BLE spam HAL...");
+ 
+@@ -60,6 +68,16 @@ bool ble_spam_hal_start(void) {
+     furi_record_close(RECORD_BT);
+     furi_delay_ms(100);
+ 
++    // Memory pre-flight: bail cleanly rather than let the BT controller abort.
++    size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
++    size_t freeheap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
++    ESP_LOGI(TAG, "pre-BT heap: free=%u largest=%u", (unsigned)freeheap, (unsigned)largest);
++    if(largest < BLE_SPAM_MIN_LARGEST_BLOCK || freeheap < BLE_SPAM_MIN_FREE_HEAP) {
++        ESP_LOGE(TAG, "not enough memory for BLE (free=%u largest=%u), aborting start",
++                 (unsigned)freeheap, (unsigned)largest);
++        return false;
++    }
++
+     // Init BLE controller
+     esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+     esp_err_t err = esp_bt_controller_init(&bt_cfg);
 diff --git a/applications/main/ble_spam/ble_tracker_hal.h b/applications/main/ble_spam/ble_tracker_hal.h
 index a8ec65e..544a96b 100644
 --- a/applications/main/ble_spam/ble_tracker_hal.h
@@ -52,6 +95,37 @@ index a8ec65e..544a96b 100644
  
  typedef enum {
      TrackerKindUnknown,
+diff --git a/applications/main/ble_spam/ble_walk_hal.c b/applications/main/ble_spam/ble_walk_hal.c
+index 0123429..510bccc 100644
+--- a/applications/main/ble_spam/ble_walk_hal.c
++++ b/applications/main/ble_spam/ble_walk_hal.c
+@@ -1,6 +1,7 @@
+ #include "ble_walk_hal.h"
+ 
+ #include <esp_bt.h>
++#include <esp_heap_caps.h>
+ #include <esp_bt_main.h>
+ #include <esp_gap_ble_api.h>
+ #include <esp_gattc_api.h>
+@@ -238,6 +239,18 @@ bool ble_walk_hal_start(void) {
+     furi_record_close(RECORD_BT);
+     furi_delay_ms(100);
+ 
++    /* Memory pre-flight (no-PSRAM safety): bail cleanly instead of letting the
++     * BT controller abort when the heap is too small/fragmented. */
++    {
++        size_t largest = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
++        size_t freeheap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
++        ESP_LOGI(TAG, "pre-BT heap: free=%u largest=%u", (unsigned)freeheap, (unsigned)largest);
++        if(largest < (34 * 1024) || freeheap < (70 * 1024)) {
++            ESP_LOGE(TAG, "not enough memory for BLE walk, aborting");
++            return false;
++        }
++    }
++
+     esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+     esp_err_t err = esp_bt_controller_init(&bt_cfg);
+     if(err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
 diff --git a/applications/main/ble_spam/ble_walk_hal.h b/applications/main/ble_spam/ble_walk_hal.h
 index d4384d7..4d25b66 100644
 --- a/applications/main/ble_spam/ble_walk_hal.h
@@ -1231,10 +1305,10 @@ index 0000000..5ffbc8e
 +coredump,  data, coredump,0x7f0000, 0x10000,
 diff --git a/sdkconfig.defaults.m5stack_cardputer_adv.hydra b/sdkconfig.defaults.m5stack_cardputer_adv.hydra
 new file mode 100644
-index 0000000..0dcdad7
+index 0000000..67badfb
 --- /dev/null
 +++ b/sdkconfig.defaults.m5stack_cardputer_adv.hydra
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,31 @@
 +# Overlay: Cardputer ADV + PINGEQUA Hydra RF (CC1101+NRF24), no SD, no PSRAM.
 +# Applied on top of sdkconfig.defaults.m5stack_cardputer_adv.
 +# Fixes the ~328-byte internal-DRAM overflow by trimming WiFi/LWIP static buffers
@@ -1259,6 +1333,13 @@ index 0000000..0dcdad7
 +# internal RAM once the storage service and its clients open files (QEMU: malloc
 +# NULL -> assert in xEventGroupCreateStatic from dolphin's storage_sd_status).
 +CONFIG_FATFS_PER_FILE_CACHE=n
++# No-PSRAM: shrink the BLE controller so its stack fits in internal heap. BLE spam
++# only advertises; walk/tracker use 1 link. 6 activities / 4 ACL was far more RAM
++# than the ADV has free, so starting a spam aborted (reboot). 3 / 2 is plenty.
++CONFIG_BT_CTRL_BLE_MAX_ACT=3
++CONFIG_BT_CTRL_BLE_MAX_ACT_EFF=3
++CONFIG_BT_ACL_CONNECTIONS=2
++CONFIG_BT_CTRL_ADV_DUP_FILT_MAX=10
 diff --git a/sdkconfig.defaults.qemu_uart b/sdkconfig.defaults.qemu_uart
 new file mode 100644
 index 0000000..fd9d13a

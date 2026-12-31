@@ -1,5 +1,22 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.10 — Flipper crash when STARTING a Bluetooth spam (going deep)
+- From the device video: Bluetooth -> Spam -> pick a payload -> reboot. Starting a spam fires
+  up the full BLE radio (controller + Bluedroid) which, on the no-PSRAM ADV, aborts (reboot)
+  when the big allocation does not fit — the app's error check cannot catch an internal abort.
+- Fixes:
+  * Shrank the BLE controller (BT_CTRL_BLE_MAX_ACT 6->3, BT_ACL_CONNECTIONS 4->2,
+    ADV_DUP_FILT_MAX 30->10) so the stack actually fits in internal heap. Spam only advertises;
+    walk/tracker use one link.
+  * Memory pre-flight in ble_spam_hal_start and ble_walk_hal_start: if the largest free block
+    < 34 KB or free heap < 70 KB, return false instead of letting the controller abort. Every
+    BT mode (Spam, Walk, Auto Walk, Tracker, Race) runs through these two guards and each scene
+    already returns to the menu on false. So a low-memory moment shows nothing / backs out
+    cleanly instead of rebooting.
+- Verified in QEMU on the real firmware: apps open, heap healthy (Sub-GHz 51 KB free). Actually
+  running a spam needs the real radio (can't run in the emulator).
+- Bruce unchanged (DIO flash fix, r8).
+
 ## v3.9 — Flipper "crash when opening apps" root cause found and fixed
 - Reproduced in QEMU with a self-test that boots Flipper and opens each app. Every app opens
   fine (idle heap 117 KB) EXCEPT when the Bluetooth stack is resident: Flipper started its BLE
