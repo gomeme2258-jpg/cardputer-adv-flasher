@@ -15,8 +15,10 @@
 
 ## Boot flow
 Every boot and restart lands in ota_0, which shows "Boot: 1 Flipper / 2 Bruce" for 3.5 s:
-key 1 / key 2 boot that OS now, Enter boots the highlighted one, G0 moves the highlight,
-and on timeout the OS picked last boots (stored in NVS, written only when it changes). Choosing Bruce sets ota_1 and restarts; Bruce points the
+arrows (; . , /) move the highlight and stop the countdown, OK (Enter) boots the highlighted
+OS, Esc (` key) boots the last-used OS, 1 / 2 boot that OS now, G0 moves the highlight, and
+on timeout the OS picked last boots (stored in NVS, written only when it changes).
+Inside both OSes the ADV keys already work the same way: arrows move, OK selects, Esc back. Choosing Bruce sets ota_1 and restarts; Bruce points the
 boot record back at ota_0 on start, so the next boot shows the menu again.
 
 ## Flipper port changes (vs Sor3nt/Flipper-Zero-ESP32-Port e6ec119)
