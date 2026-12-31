@@ -1,5 +1,5 @@
 import { ESPLoader, Transport, ESPRESSIF_VID } from "./vendor/esptool-js-0.7.1.js";
-import { LAYOUT, makeOtadata, readOtadata, inspectApp, prepareSlotB, fmtSize, md5hex } from "./lib.js";
+import { LAYOUT, SLOT, makeOtadata, readOtadata, inspectApp, prepareApp, fmtSize, md5hex } from "./lib.js";
 
 {
   const $ = (id) => document.getElementById(id);
@@ -14,8 +14,8 @@ import { LAYOUT, makeOtadata, readOtadata, inspectApp, prepareSlotB, fmtSize, md
   const pins = [["SCK", "G40", "G40"], ["MOSI", "G14", "G14"], ["MISO", "G39", "G39"], ["CS", "G13", "G6"], ["GDO0 / CE", "G5", "G4"]];
   $("pinRows").innerHTML = pins.map(([s, a, b]) => `<tr><td>${s}</td><td class="pin">${a}</td><td class="pin">${b}</td></tr>`).join("");
   const layout = [["Bootloader + table", 0, 0x9000], ["nvs", 0x9000, 0x5000], ["otadata (boot record)", LAYOUT.otadata.offset, LAYOUT.otadata.size],
-    ["Slot A: Bruce", LAYOUT.slotA.offset, LAYOUT.slotA.size], ["Slot B", LAYOUT.slotB.offset, LAYOUT.slotB.size],
-    ["Storage (LittleFS)", LAYOUT.storage.offset, LAYOUT.storage.size], ["coredump", 0x7F0000, 0x10000]];
+    ["ota_0: Flipper", LAYOUT.flipper.offset, LAYOUT.flipper.size], ["ota_1: Bruce", LAYOUT.bruce.offset, LAYOUT.bruce.size],
+    ["Flipper /ext (FAT)", LAYOUT.flipperFs.offset, LAYOUT.flipperFs.size], ["Bruce LittleFS", LAYOUT.bruceFs.offset, LAYOUT.bruceFs.size], ["coredump", 0x7F0000, 0x10000]];
   $("layoutRows").innerHTML = layout.map(([n, o, s]) => `<tr><td>${n}</td><td class="pin">${hex(o)}</td><td>${fmtSize(s)}</td></tr>`).join("");
 
   // device drawing: keyboard 4 x 14 and EXT header pins
@@ -56,8 +56,7 @@ import { LAYOUT, makeOtadata, readOtadata, inspectApp, prepareSlotB, fmtSize, md
     for (const b of document.querySelectorAll("button.act")) b.disabled = !c;
     $("btnSlotB").disabled = !c || !slotBFile;
     $("btnRestore").disabled = !c || !restoreFile;
-    $("btnBootB").disabled = !c || !slotBValid;
-    $("btnFull").disabled = $("btnUpdate").disabled = !c || !manifest;
+    $("btnFull").disabled = $("btnUpdateFlipper").disabled = $("btnUpdateBruce").disabled = !c || !manifest;
     $("btnConnect").disabled = !!loader || busy || !("serial" in navigator) || !!mon;
     $("btnDisconnect").disabled = !loader || busy;
     $("btnMon").disabled = busy || !!loader || !("serial" in navigator);
@@ -112,7 +111,7 @@ import { LAYOUT, makeOtadata, readOtadata, inspectApp, prepareSlotB, fmtSize, md
 
   fetch("firmware/manifest.json", { cache: "no-cache" })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
-    .then((m) => { manifest = m; $("fwInfo").textContent = `${m.version} (built ${m.built}), Bruce ${fmtSize(m.bruce.size)}`; refreshButtons(); })
+    .then((m) => { manifest = m; $("fwInfo").textContent = `${m.version} (built ${m.built}) \u00b7 Flipper ${fmtSize(m.flipper.size)} + Bruce ${fmtSize(m.bruce.size)}`; refreshButtons(); })
     .catch((e) => { $("fwInfo").textContent = "manifest.json missing: " + e.message; });
 
   // ---------- connect ----------
@@ -150,18 +149,19 @@ import { LAYOUT, makeOtadata, readOtadata, inspectApp, prepareSlotB, fmtSize, md
 
   async function readDeviceState() {
     const ota = await loader.readFlash(LAYOUT.otadata.offset, LAYOUT.otadata.size);
-    const sel = readOtadata(ota);
-    const hdr = await loader.readFlash(LAYOUT.slotB.offset, 0x200);
-    const b = inspectApp(hdr);
-    slotBValid = b.ok || (hdr[0] === 0xE9 && b.chipId === 9);
-    $("devSlotB").textContent = hdr[0] !== 0xE9 ? "empty" : b.ok ? `${b.project || "app"} ${b.version}`.trim() : b.error;
-    $("devBoot").textContent = sel === 1 ? "Slot B" : "Bruce (slot A)";
+    const sel = readOtadata(ota); // null/0 -> Flipper, 1 -> Bruce
+    const fh = await loader.readFlash(LAYOUT.flipper.offset, 0x200);
+    const bh = await loader.readFlash(LAYOUT.bruce.offset, 0x200);
+    const fi = inspectApp(fh), bi = inspectApp(bh);
+    $("devSlotA").textContent = fh[0] !== 0xE9 ? "empty" : fi.ok ? `${fi.project} ${fi.version}`.trim() : fi.error;
+    $("devSlotB").textContent = bh[0] !== 0xE9 ? "empty" : bi.ok ? `${bi.project} ${bi.version}`.trim() : bi.error;
+    $("devBoot").textContent = sel === 1 ? "Bruce (ota_1)" : "Flipper (ota_0)";
   }
 
   async function dropConnection() {
     try { if (transport) await transport.disconnect(); } catch {}
     loader = null; transport = null; port = null; slotBValid = false;
-    for (const id of ["devChip", "devFlash", "devMac", "devBoot", "devSlotB"]) $(id).textContent = id === "devChip" ? "not connected" : "-";
+    for (const id of ["devChip", "devFlash", "devMac", "devBoot", "devSlotA", "devSlotB"]) $(id).textContent = id === "devChip" ? "not connected" : "-";
     refreshButtons();
   }
 
@@ -218,24 +218,32 @@ import { LAYOUT, makeOtadata, readOtadata, inspectApp, prepareSlotB, fmtSize, md
     await write([{ data: full, address: 0, label: "bootloader + Bruce" }], { eraseAll: $("optWipe").checked });
   });
 
-  $("btnUpdate").onclick = () => job("Update Bruce", async () => {
+  $("btnUpdateFlipper").onclick = () => job("Update Flipper", async () => {
+    const app = await getFirmware("flipper");
+    await write([
+      { data: app, address: LAYOUT.flipper.offset, label: "Flipper (ota_0)" },
+      { data: makeOtadata(SLOT.flipper), address: LAYOUT.otadata.offset, label: "boot record" },
+    ]);
+  });
+  $("btnUpdateBruce").onclick = () => job("Update Bruce", async () => {
     const app = await getFirmware("bruce");
     await write([
-      { data: app, address: LAYOUT.slotA.offset, label: "Bruce (slot A)" },
-      { data: makeOtadata(0), address: LAYOUT.otadata.offset, label: "boot record" },
+      { data: app, address: LAYOUT.bruce.offset, label: "Bruce (ota_1)" },
+      { data: makeOtadata(SLOT.bruce), address: LAYOUT.otadata.offset, label: "boot record" },
     ]);
   });
 
+  function slotTarget() { return $("slotSel").value === "flipper" ? LAYOUT.flipper : LAYOUT.bruce; }
   $("fileB").onchange = async () => {
     slotBFile = null;
     const f = $("fileB").files[0];
     const el = $("fileBInfo");
     if (f) {
-      const r = prepareSlotB(new Uint8Array(await f.arrayBuffer()));
+      const r = prepareApp(new Uint8Array(await f.arrayBuffer()), slotTarget().size);
       if (r.ok) {
         slotBFile = r.data;
         el.className = "fileinfo ok";
-        el.textContent = `${f.name}: ${r.note}, ${fmtSize(r.data.length)} of ${fmtSize(LAYOUT.slotB.size)}${r.project ? `, ${r.project} ${r.version}` : ""}`;
+        el.textContent = `${f.name}: ${r.note}, ${fmtSize(r.data.length)} of ${fmtSize(slotTarget().size)}${r.project ? `, ${r.project} ${r.version}` : ""}`;
       } else {
         el.className = "fileinfo bad";
         el.textContent = `${f.name}: ${r.error}`;
@@ -243,15 +251,17 @@ import { LAYOUT, makeOtadata, readOtadata, inspectApp, prepareSlotB, fmtSize, md
     } else { el.className = "fileinfo"; el.textContent = "No file chosen."; }
     refreshButtons();
   };
-  $("btnSlotB").onclick = () => job("Write slot B", async () => {
-    const files = [{ data: slotBFile, address: LAYOUT.slotB.offset, label: "slot B" }];
-    if ($("optBootB").checked) files.push({ data: makeOtadata(1), address: LAYOUT.otadata.offset, label: "boot record" });
+  $("slotSel").onchange = () => { if ($("fileB").files[0]) $("fileB").onchange(); };
+  $("btnSlotB").onclick = () => job("Write custom app", async () => {
+    const isFlip = $("slotSel").value === "flipper";
+    const files = [{ data: slotBFile, address: slotTarget().offset, label: isFlip ? "Flipper slot" : "Bruce slot" }];
+    if ($("optBootB").checked) files.push({ data: makeOtadata(isFlip ? SLOT.flipper : SLOT.bruce), address: LAYOUT.otadata.offset, label: "boot record" });
     await write(files, { reset: $("optBootB").checked });
     if (!$("optBootB").checked) await readDeviceState();
   });
 
-  $("btnBootA").onclick = () => job("Boot Bruce", () => write([{ data: makeOtadata(0), address: LAYOUT.otadata.offset, label: "boot record" }]));
-  $("btnBootB").onclick = () => job("Boot slot B", () => write([{ data: makeOtadata(1), address: LAYOUT.otadata.offset, label: "boot record" }]));
+  $("btnBootA").onclick = () => job("Boot Flipper", () => write([{ data: makeOtadata(SLOT.flipper), address: LAYOUT.otadata.offset, label: "boot record" }]));
+  $("btnBootB").onclick = () => job("Boot Bruce", () => write([{ data: makeOtadata(SLOT.bruce), address: LAYOUT.otadata.offset, label: "boot record" }]));
 
   $("btnBackup").onclick = () => job("Backup", async () => {
     const size = LAYOUT.flashSize;

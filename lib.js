@@ -3,10 +3,13 @@
 export const LAYOUT = {
   flashSize: 8 * 1024 * 1024,
   otadata: { offset: 0xE000, size: 0x2000 },
-  slotA: { offset: 0x10000, size: 0x440000 },
-  slotB: { offset: 0x450000, size: 0x280000 },
-  storage: { offset: 0x6D0000, size: 0x120000 },
+  // ota_0 = Flipper (default), ota_1 = Bruce. otadata slot 0 -> Flipper, 1 -> Bruce.
+  flipper: { offset: 0x20000, size: 0x340000 },
+  bruce: { offset: 0x360000, size: 0x3C0000 },
+  flipperFs: { offset: 0x720000, size: 0x60000 },
+  bruceFs: { offset: 0x780000, size: 0x70000 },
 };
+export const SLOT = { flipper: 0, bruce: 1 };
 
 export const CHIP_ID_ESP32S3 = 9;
 
@@ -101,8 +104,8 @@ function trimFF(b) {
   return b.subarray(0, (end + 3) & ~3);
 }
 
-// Accepts a plain app .bin or a merged "flash at 0x0" image and returns the app to put in slot B.
-export function prepareSlotB(file) {
+// Accepts a plain app .bin or a merged "flash at 0x0" image and returns the app to put in a slot.
+export function prepareApp(file, maxSize) {
   let app = file;
   let note = "App image";
   const merged = file.length > 0x8020 && file[0] === 0xE9 && file[0x8000] === 0xAA && file[0x8001] === 0x50;
@@ -116,8 +119,8 @@ export function prepareSlotB(file) {
   }
   const info = inspectApp(app);
   if (!info.ok) return info;
-  if (app.length > LAYOUT.slotB.size) {
-    return { ...info, ok: false, error: `App is ${fmtSize(app.length)}; slot B holds ${fmtSize(LAYOUT.slotB.size)}.` };
+  if (maxSize && app.length > maxSize) {
+    return { ...info, ok: false, error: `App is ${fmtSize(app.length)}; slot holds ${fmtSize(maxSize)}.` };
   }
   return { ...info, ok: true, data: app, note };
 }

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cardputer ADV dual-boot flasher</title>
-<meta name="description" content="Flash Bruce 1.16 for the M5Stack Cardputer ADV (no SD card, CC1101 + NRF24, two app slots) straight from Chrome over USB.">
+<title>Cardputer ADV dual-boot flasher — Flipper + Bruce</title>
+<meta name="description" content="Flash a Flipper + Bruce dual-boot firmware for the M5Stack Cardputer ADV (no SD card, CC1101 + NRF24 2-in-1) straight from Chrome over USB. Pick which OS boots, update either slot, back up and restore.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
@@ -83,7 +83,7 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
       <rect x="40" y="40" width="760" height="190" rx="22" fill="#15181c"/>
       <rect x="250" y="58" width="340" height="154" rx="8" fill="#000" stroke="#2d333a" stroke-width="3"/>
       <rect x="262" y="70" width="316" height="130" rx="3" fill="url(#scr)"/>
-      <text id="scrTitle" x="276" y="100" fill="#ff7a1a" font-family="IBM Plex Mono,monospace" font-size="18" font-weight="600">BRUCE ADV</text>
+      <text id="scrTitle" x="276" y="100" fill="#ff7a1a" font-family="IBM Plex Mono,monospace" font-size="18" font-weight="600">DUAL BOOT</text>
       <text id="scrLine1" x="276" y="130" fill="#d9fff4" font-family="IBM Plex Mono,monospace" font-size="16">Plug in USB-C</text>
       <text id="scrLine2" x="276" y="154" fill="#7fb7aa" font-family="IBM Plex Mono,monospace" font-size="14">then press Connect</text>
       <rect x="276" y="172" width="288" height="12" rx="3" fill="#163029"/>
@@ -99,8 +99,8 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
       <g id="keys"></g>
     </svg>
     <div>
-      <h1>Flash the Cardputer ADV from Chrome</h1>
-      <p class="lede">Bruce 1.16 built for the ADV with no SD card, the CC1101 + NRF24 2-in-1 on the EXT header, and two app slots. Install it, update it, load a second firmware into slot B and pick which one boots. You only need a USB-C cable.</p>
+      <h1>Flipper + Bruce dual-boot for the Cardputer ADV</h1>
+      <p class="lede">One flash puts <b>Flipper</b> (ota_0) and <b>Bruce</b> (ota_1) on the ADV, built for no SD card with the CC1101 + NRF24 2-in-1 on the EXT header. At power-on a boot screen lets you pick either one. Update a slot, switch the boot OS, back up and restore — all from Chrome over USB-C.</p>
       <div class="notice bad" id="noSerial" hidden>This browser has no Web Serial. Open this page in desktop <b>Chrome</b> or <b>Edge</b>, served over https:// or http://localhost. It won't work inside an embedded preview frame either.</div>
       <div class="row">
         <button class="primary" id="btnConnect">Connect</button>
@@ -113,7 +113,8 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
         <dt>Flash</dt><dd id="devFlash">-</dd>
         <dt>MAC</dt><dd id="devMac">-</dd>
         <dt>Boots next</dt><dd id="devBoot">-</dd>
-        <dt>Slot B</dt><dd id="devSlotB">-</dd>
+        <dt>ota_0 Flipper</dt><dd id="devSlotA">-</dd>
+        <dt>ota_1 Bruce</dt><dd id="devSlotB">-</dd>
       </dl>
     </div>
   </div>
@@ -127,31 +128,32 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
       <div class="grid">
         <div class="card">
           <span class="tag">First time / recovery</span>
-          <h3>Full install</h3>
-          <p>Writes the bootloader, the dual-slot partition table and Bruce, then boots Bruce. Use this once before anything else.</p>
-          <label class="chk"><input type="checkbox" id="optWipe" checked> Wipe the whole chip first: slot B, saved files and settings. Recommended the first time.</label>
+          <h3>Full install (Flipper + Bruce)</h3>
+          <p>Writes the bootloader, dual-boot partition table and both firmwares, then boots Flipper. Use this once before anything else.</p>
+          <label class="chk"><input type="checkbox" id="optWipe" checked> Wipe the whole chip first: both slots, saved files and settings. Recommended the first time.</label>
           <div class="row"><button class="primary act" id="btnFull" disabled>Install</button></div>
         </div>
         <div class="card">
-          <span class="tag">Keeps slot B and your files</span>
-          <h3>Update Bruce only</h3>
-          <p>Rewrites only slot A (0x10000) and sets Bruce to boot next. Slot B and internal storage stay as they are.</p>
-          <div class="row"><button class="act" id="btnUpdate" disabled>Update Bruce</button></div>
+          <span class="tag">Keeps the other slot and files</span>
+          <h3>Update one OS</h3>
+          <p>Rewrites just one slot and sets it to boot next. The other OS and all stored files stay as they are.</p>
+          <div class="row"><button class="act" id="btnUpdateFlipper" disabled>Update Flipper</button><button class="act" id="btnUpdateBruce" disabled>Update Bruce</button></div>
         </div>
         <div class="card">
           <span class="tag">Second firmware</span>
-          <h3>Load slot B</h3>
-          <p>Any ESP32-S3 app up to 2.5 MB. A plain app .bin and a merged "flash at 0x0" image both work; the app is taken out of a merged image for you.</p>
+          <h3>Load your own app</h3>
+          <p>Flash any ESP32-S3 app into either slot. A plain app .bin or a merged "flash at 0x0" image both work; the app is taken out of a merged image for you.</p>
+          <label class="chk" style="align-items:center">Into slot:&nbsp;<select id="slotSel" style="min-height:40px;border-radius:8px;background:#262a31;color:var(--ink);border:1px solid var(--line);padding:6px"><option value="flipper">ota_0 (Flipper, 3.25 MB)</option><option value="bruce">ota_1 (Bruce, 3.75 MB)</option></select></label>
           <input type="file" id="fileB" accept=".bin,application/octet-stream">
           <div class="fileinfo" id="fileBInfo">No file chosen.</div>
-          <label class="chk"><input type="checkbox" id="optBootB" checked> Boot slot B when done</label>
-          <div class="row"><button class="act" id="btnSlotB" disabled>Write slot B</button></div>
+          <label class="chk"><input type="checkbox" id="optBootB" checked> Boot this slot when done</label>
+          <div class="row"><button class="act" id="btnSlotB" disabled>Write slot</button></div>
         </div>
         <div class="card">
           <span class="tag">No reflash</span>
           <h3>Choose what boots</h3>
-          <p>Rewrites only the 8 KB boot record (otadata). Use this to get back to Bruce from any slot B firmware, even one with no switch of its own.</p>
-          <div class="row"><button class="act" id="btnBootA" disabled>Boot Bruce</button><button class="act" id="btnBootB" disabled>Boot slot B</button></div>
+          <p>Rewrites only the 8 KB boot record (otadata). Instant switch between the two installed OSes — no reflash.</p>
+          <div class="row"><button class="act" id="btnBootA" disabled>Boot Flipper</button><button class="act" id="btnBootB" disabled>Boot Bruce</button></div>
         </div>
         <div class="card">
           <span class="tag">Do this before experimenting</span>
@@ -191,14 +193,14 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
           <thead><tr><th>Signal</th><th>CC1101</th><th>NRF24L01</th></tr></thead>
           <tbody id="pinRows"></tbody>
         </table></div>
-        <p style="color:var(--dim);font-size:15px">One shared SPI bus with a separate CS for each radio. There's no SD card, so nothing else uses the bus. Don't fit the LoRa CAP at the same time, because it also uses G4 and G5.</p>
+        <p style="color:var(--dim);font-size:15px">One shared SPI bus, a separate CS per radio, no SD card. The Flipper build also drives the PINGEQUA Hydra 3-band antenna switch (G15 + CC1101 GDO2) so 315 / 433 / 868-915 MHz all run at full sensitivity, and releases MISO (IOCFG1=0x2E) so the CC1101 never fights the bus. Don't fit the LoRa CAP at the same time — it reuses G4 and G5.</p>
       </div>
       <div>
-        <h2>Switching slots on the device</h2>
+        <h2>Switching OS on the device</h2>
         <ol class="steps">
-          <li><b>From Bruce:</b> Config → Power → <i>Boot Slot B</i>.</li>
-          <li><b>Quick switch:</b> switch on, then press G0 within 0.7 s. Don't hold G0 while switching on, because that enters download mode.</li>
-          <li><b>Back from slot B:</b> connect here and press <i>Boot Bruce</i>. Nothing else gets rewritten.</li>
+          <li><b>At power-on:</b> Flipper shows a <i>Boot: 1 Flipper / 2 Bruce</i> screen for ~3.5 s. Tap <b>G0</b> to move the highlight to Bruce; leave it there and it boots Bruce.</li>
+          <li><b>From Bruce:</b> Config → Power → <i>Boot Slot B</i>, or tap G0 just after power-on.</li>
+          <li><b>No reflash either way:</b> or use <i>Choose what boots</i> above.</li>
         </ol>
         <h3 style="margin-top:24px">Flash layout</h3>
         <div class="scroll"><table><tbody id="layoutRows"></tbody></table></div>
@@ -215,7 +217,7 @@ footer{padding-block:30px;color:var(--dim);font-size:14px}
 </div>
 
 <footer>
-  <div class="wrap">Firmware built from the open-source Bruce project (AGPL-3.0), 1.16, patched for the Cardputer ADV dual-boot layout. Flashing by esptool-js 0.7.1 (Apache-2.0), served locally from <code>vendor/</code>. Flashing rewrites your device's memory, so make a backup first.</div>
+  <div class="wrap">Firmware: a Flipper Zero ESP32 port (ota_0) + Bruce 1.16 (AGPL-3.0, ota_1), both patched for the Cardputer ADV / PINGEQUA Hydra RF, no SD card. Flashing by esptool-js 0.7.1 (Apache-2.0), served locally from <code>vendor/</code>. Source and patches under <code>source/</code>. Flashing rewrites your device's memory, so make a backup first.</div>
 </footer>
 
 <script type="module" src="app.js"></script>

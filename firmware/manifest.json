@@ -1,18 +1,24 @@
 {
-  "name": "Bruce 1.16 - Cardputer ADV dual-boot (no SD, CC1101 + NRF24)",
-  "version": "1.16-adv-dualboot",
+  "name": "Cardputer ADV dual-boot: Flipper (ota_0) + Bruce (ota_1), no SD, CC1101+NRF24",
+  "version": "2.0-adv-dualboot",
   "built": "2026-12-31",
   "chip": "ESP32-S3",
   "full": {
     "file": "full.bin",
-    "size": 4156080,
-    "sha256": "f564277745bd8513bfb973ba24d418b941d001ef0430fdc9bfa30f7bdec9e36a",
+    "size": 6994752,
+    "sha256": "4c530fb61edc9b5d77bb0c5994275fadc5f5c15518329ab17e61362abf647438",
     "offset": 0
+  },
+  "flipper": {
+    "file": "flipper.bin",
+    "size": 3163600,
+    "sha256": "67ff0451a6b3dcb543e822d458e205c52910aba89bfe9a187aceacb038ce18b4",
+    "offset": 131072
   },
   "bruce": {
     "file": "bruce.bin",
-    "size": 4090544,
-    "sha256": "90e2d4a6058a8672cfc0c3f7df5a5dbec880f20b8808a75f48c392907de84de0",
-    "offset": 65536
+    "size": 3455808,
+    "sha256": "dbffe76246a9f59992133fd4273199a071881c7f886ab1d5732c13f638266d1a",
+    "offset": 3538944
   }
 }

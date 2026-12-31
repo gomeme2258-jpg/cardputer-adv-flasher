@@ -1,0 +1,371 @@
+diff --git a/components/furi_hal/boards/board_m5stack_cardputer_adv.h b/components/furi_hal/boards/board_m5stack_cardputer_adv.h
+index 91f3344..07ceee8 100644
+--- a/components/furi_hal/boards/board_m5stack_cardputer_adv.h
++++ b/components/furi_hal/boards/board_m5stack_cardputer_adv.h
+@@ -140,6 +140,18 @@
+ #define BOARD_CC1101_SPI_SHARED 0
+ #define BOARD_SUBGHZ_SPI_HOST   SPI3_HOST
+ 
++/* ---- PINGEQUA Hydra RF 3-band antenna switch (424/824/924) ----
++ * Hydra drives its onboard 3-path RF switch from host G15 (RF_SW_CTL) together
++ * with CC1101 GDO2 (IOCFG2). Truth table (docs/HARDWARE-INTEGRATION-SPEC.md):
++ *   mhz < 360  : G15=LOW , IOCFG2=0x6F   (315 band)
++ *   360..600   : G15=HIGH, IOCFG2=0x2F   (433 band)
++ *   mhz > 600  : G15=HIGH, IOCFG2=0x6F   (868/915 band)
++ * Also release MISO (IOCFG1=0x2E) after init so CC1101 never fights the shared
++ * SPI bus. G15 and GDO0(G5) must return to INPUT on teardown (C-01 contract). */
++#define BOARD_HAS_HYDRA_RF_SWITCH 1
++#define BOARD_PIN_CC1101_RF_SW    15
++#define BOARD_CC1101_MISO_RELEASE 1
++
+ /* ---- NRF24L01 (EXT 14P Bus) ---- */
+ #define BOARD_HAS_NRF24         1
+ #define BOARD_PIN_NRF24_SCK     40
+diff --git a/components/furi_hal/furi_hal_subghz.c b/components/furi_hal/furi_hal_subghz.c
+index 030335a..352edf9 100644
+--- a/components/furi_hal/furi_hal_subghz.c
++++ b/components/furi_hal/furi_hal_subghz.c
+@@ -476,10 +476,24 @@ void furi_hal_subghz_init(void) {
+     furi_hal_gpio_write(&sw1_init, true);
+     furi_hal_gpio_write(&sw0_init, true);
+ #endif
++#if defined(BOARD_HAS_HYDRA_RF_SWITCH)
++    /* Hydra RF: G15 (RF_SW_CTL) output, default HIGH for the 433 band. */
++    static const GpioPin hydra_sw_init = {.port = NULL, .pin = BOARD_PIN_CC1101_RF_SW};
++    furi_hal_gpio_init_simple(&hydra_sw_init, GpioModeOutputPushPull);
++    furi_hal_gpio_write(&hydra_sw_init, true);
++#endif
+ 
+     FuriHalSubGhzProbe probe = {0};
+     furi_hal_spi_bus_handle_init(&furi_hal_spi_bus_handle_subghz);
+     furi_hal_subghz.connected = furi_hal_subghz_probe_read(&probe, true);
++#if defined(BOARD_CC1101_MISO_RELEASE)
++    /* Release MISO to Hi-Z when CC1101 is deselected (shared SPI bus). */
++    if(furi_hal_subghz.connected) {
++        furi_hal_spi_acquire(&furi_hal_spi_bus_handle_subghz);
++        cc1101_write_reg(&furi_hal_spi_bus_handle_subghz, CC1101_IOCFG1, 0x2E);
++        furi_hal_spi_release(&furi_hal_spi_bus_handle_subghz);
++    }
++#endif
+     furi_hal_subghz_log_probe(&probe, furi_hal_subghz.connected);
+     furi_hal_subghz.state = FuriHalSubGhzStateIdle;
+ 
+@@ -712,7 +726,32 @@ uint32_t furi_hal_subghz_set_frequency(uint32_t value) {
+ }
+ 
+ void furi_hal_subghz_set_path(FuriHalSubGhzPath path) {
+-#if defined(BOARD_PIN_CC1101_SW0) && defined(BOARD_PIN_CC1101_SW1) && \
++#if defined(BOARD_HAS_HYDRA_RF_SWITCH)
++    /* PINGEQUA Hydra RF: drive G15 + CC1101 IOCFG2 (GDO2) together. */
++    static const GpioPin hydra_sw = {.port = NULL, .pin = BOARD_PIN_CC1101_RF_SW};
++    static FuriHalSubGhzPath hydra_current = FuriHalSubGhzPathIsolate;
++    bool hydra_changed = (path != hydra_current);
++    uint8_t iocfg2 = 0x2F; /* 433 default */
++    bool g15 = true;
++    switch(path) {
++    case FuriHalSubGhzPath315:
++        g15 = false; iocfg2 = 0x6F; break;
++    case FuriHalSubGhzPath868:
++        g15 = true;  iocfg2 = 0x6F; break;
++    case FuriHalSubGhzPath433:
++        g15 = true;  iocfg2 = 0x2F; break;
++    default: /* Isolate: park the switch low, GDO2 Hi-Z */
++        g15 = false; iocfg2 = 0x2E; break;
++    }
++    furi_hal_gpio_write(&hydra_sw, g15);
++    furi_hal_spi_acquire(&furi_hal_spi_bus_handle_subghz);
++    cc1101_write_reg(&furi_hal_spi_bus_handle_subghz, CC1101_IOCFG2, iocfg2);
++    furi_hal_spi_release(&furi_hal_spi_bus_handle_subghz);
++    if(hydra_changed) {
++        furi_delay_ms(10); /* antenna impedance settle */
++        hydra_current = path;
++    }
++#elif defined(BOARD_PIN_CC1101_SW0) && defined(BOARD_PIN_CC1101_SW1) && \
+     BOARD_PIN_CC1101_SW0 != UINT16_MAX && BOARD_PIN_CC1101_SW1 != UINT16_MAX
+     /* T-Embed CC1101 band-select RF switch:
+      * SW1=H SW0=L → 315 MHz
+diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
+index ef3f26e..eb9f0a1 100644
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -37,7 +37,7 @@ if(NOT ESP32_FAM_GENERATE_RESULT EQUAL 0)
+ endif()
+ 
+ idf_component_register(
+-    SRCS "app_main.c" "${ESP32_FAM_REGISTRY_C}"
++    SRCS "app_main.c" "boot_picker.c" "${ESP32_FAM_REGISTRY_C}"
+     INCLUDE_DIRS "."
+     REQUIRES furi furi_hal input notification gui locale storage loader desktop btshim wifi app_update fw_ota libsmb2 espressif__mdns
+     LDFRAGMENTS "main.lf"
+diff --git a/main/app_main.c b/main/app_main.c
+index bc9158a..42e4f0c 100644
+--- a/main/app_main.c
++++ b/main/app_main.c
+@@ -2,6 +2,7 @@
+ #include <furi_hal.h>
+ #include <flipper.h>
+ #include <applications.h>
++#include "boot_picker.h"
+ 
+ #include <esp_log.h>
+ #include <esp_rom_uart.h>
+@@ -156,6 +157,10 @@ void app_main(void) {
+ 
+     furi_hal_init_early();
+     furi_hal_init();
++
++    /* Dual-boot: let the user pick Bruce before the Flipper desktop loads. */
++    boot_picker_run();
++
+     flipper_init();
+     log_registry_snapshot();
+ 
+diff --git a/main/boot_picker.c b/main/boot_picker.c
+new file mode 100644
+index 0000000..f95933b
+--- /dev/null
++++ b/main/boot_picker.c
+@@ -0,0 +1,191 @@
++/**
++ * @file boot_picker.c
++ * Dual-boot selector shown on the LCD at cold power-on.
++ *
++ *   ota_0 = this Flipper port (default)   ota_1 = Bruce
++ *
++ * Draws a two-option screen ("1 Flipper / 2 Bruce") for a few seconds. Hold G0
++ * to move the highlight to Bruce; release with it on Bruce (or let the count
++ * reach zero on Bruce) to set the ota_1 boot partition and reboot. Otherwise it
++ * falls through and the Flipper firmware continues to boot.
++ *
++ * Self-contained: a 5x7 font and a solid-color renderer over
++ * furi_hal_display_draw_rgb565(), so it needs none of the GUI services (which
++ * have not started yet at this point in app_main).
++ */
++#include "boot_picker.h"
++
++#include <furi_hal.h>
++#include <furi_hal_gpio.h>
++#include <furi_hal_resources.h>
++#include <esp_ota_ops.h>
++#include <esp_partition.h>
++#include <esp_system.h>
++#include <esp_log.h>
++#include <string.h>
++
++#ifndef BOARD_PIN_BUTTON_BOOT
++#define BOARD_PIN_BUTTON_BOOT 0
++#endif
++
++#define PICK_W 240
++#define PICK_H 135
++#define SCALE 2 /* 5x7 glyph -> 10x14 */
++#define WINDOW_MS 3500
++#define TAG "BootPicker"
++
++/* Minimal 5x7 font: only the glyphs this screen prints. Column-major, LSB=top. */
++typedef struct {
++    char c;
++    uint8_t col[5];
++} Glyph;
++static const Glyph FONT[] = {
++    {' ', {0x00, 0x00, 0x00, 0x00, 0x00}},
++    {'0', {0x3E, 0x51, 0x49, 0x45, 0x3E}},
++    {'1', {0x00, 0x42, 0x7F, 0x40, 0x00}},
++    {'2', {0x42, 0x61, 0x51, 0x49, 0x46}},
++    {':', {0x00, 0x36, 0x36, 0x00, 0x00}},
++    {'B', {0x7F, 0x49, 0x49, 0x49, 0x36}},
++    {'F', {0x7F, 0x09, 0x09, 0x09, 0x01}},
++    {'l', {0x00, 0x41, 0x7F, 0x40, 0x00}},
++    {'i', {0x00, 0x00, 0x7D, 0x00, 0x00}},
++    {'p', {0x7F, 0x09, 0x09, 0x09, 0x06}},
++    {'e', {0x38, 0x54, 0x54, 0x54, 0x18}},
++    {'r', {0x7F, 0x02, 0x01, 0x01, 0x02}},
++    {'u', {0x3C, 0x40, 0x40, 0x20, 0x7C}},
++    {'c', {0x38, 0x44, 0x44, 0x44, 0x20}},
++    {'o', {0x38, 0x44, 0x44, 0x44, 0x38}},
++    {'t', {0x04, 0x3F, 0x44, 0x40, 0x20}},
++    {'s', {0x48, 0x54, 0x54, 0x54, 0x24}},
++    {'G', {0x3E, 0x41, 0x49, 0x49, 0x7A}},
++    {'f', {0x08, 0x7E, 0x09, 0x01, 0x02}},
++    {'n', {0x7C, 0x08, 0x04, 0x04, 0x78}},
++    {'d', {0x38, 0x44, 0x44, 0x48, 0x7F}},
++    {'g', {0x0C, 0x52, 0x52, 0x52, 0x3E}},
++    {'h', {0x7F, 0x08, 0x04, 0x04, 0x78}},
++    {'.', {0x00, 0x60, 0x60, 0x00, 0x00}},
++    {'=', {0x14, 0x14, 0x14, 0x14, 0x14}},
++};
++
++static const uint8_t* glyph(char c) {
++    for(size_t i = 0; i < sizeof(FONT) / sizeof(FONT[0]); i++)
++        if(FONT[i].c == c) return FONT[i].col;
++    return FONT[0].col; /* space */
++}
++
++/* Small reusable blit buffer: one 32x16 block is plenty for a glyph cell and
++ * for tiling a solid fill. 512 u16 = 1 KB static — keeps us inside DRAM. */
++#define BLK_W 32
++#define BLK_H 16
++static uint16_t blk[BLK_W * BLK_H];
++
++static void fill_block(uint16_t c) {
++    for(int i = 0; i < BLK_W * BLK_H; i++) blk[i] = c;
++}
++
++/* Draw one 5x7 glyph, scaled, at (x,y) over a bg cell. */
++static void draw_char(int x, int y, char c, uint16_t fg, uint16_t bg) {
++    const uint8_t* g = glyph(c);
++    int w = 6 * SCALE, h = 7 * SCALE; /* <= BLK_W x BLK_H for SCALE<=2 */
++    if(w > BLK_W) w = BLK_W;
++    if(h > BLK_H) h = BLK_H;
++    for(int i = 0; i < w * h; i++) blk[i] = bg;
++    for(int col = 0; col < 5; col++)
++        for(int row = 0; row < 7; row++)
++            if(g[col] & (1 << row))
++                for(int sx = 0; sx < SCALE; sx++)
++                    for(int sy = 0; sy < SCALE; sy++) {
++                        int px = col * SCALE + sx, py = row * SCALE + sy;
++                        if(px < w && py < h) blk[py * w + px] = fg;
++                    }
++    furi_hal_display_draw_rgb565(x, y, w, h, blk);
++}
++
++static void draw_line(int x, int y, const char* s, uint16_t fg, uint16_t bg) {
++    int cx = x;
++    for(const char* p = s; *p && cx < PICK_W - 6 * SCALE; p++) {
++        draw_char(cx, y, *p, fg, bg);
++        cx += 6 * SCALE;
++    }
++}
++
++static void clear_screen(uint16_t bg) {
++    fill_block(bg);
++    for(int y = 0; y < PICK_H; y += BLK_H) {
++        int h = (y + BLK_H > PICK_H) ? (PICK_H - y) : BLK_H;
++        for(int x = 0; x < PICK_W; x += BLK_W) {
++            int w = (x + BLK_W > PICK_W) ? (PICK_W - x) : BLK_W;
++            furi_hal_display_draw_rgb565(x, y, w, h, blk);
++        }
++    }
++}
++
++/* RGB565 */
++#define C_BG 0x0000
++#define C_WHITE 0xFFFF
++#define C_DIM 0x7BEF
++#define C_ORANGE 0xFC00 /* Flipper/Bruce accent */
++#define C_CYAN 0x07FF
++
++static bool g0_down(const GpioPin* g0) {
++    return furi_hal_gpio_read(g0) == false; /* active low */
++}
++
++void boot_picker_run(void) {
++    const esp_partition_t* running = esp_ota_get_running_partition();
++    const esp_partition_t* other = esp_ota_get_next_update_partition(running);
++
++    /* Only meaningful on a cold power-on, and only if a second slot exists. */
++    if(!other || esp_reset_reason() == ESP_RST_SW) return;
++
++    esp_app_desc_t desc;
++    bool other_valid = (esp_ota_get_partition_description(other, &desc) == ESP_OK);
++
++    const GpioPin g0 = {.port = NULL, .pin = BOARD_PIN_BUTTON_BOOT};
++    furi_hal_gpio_init(&g0, GpioModeInput, GpioPullUp, GpioSpeedLow);
++
++    furi_hal_display_set_backlight(0xFF);
++
++    int sel = 0; /* 0 = Flipper (this fw), 1 = Bruce (other) */
++    uint32_t t0 = furi_get_tick();
++    bool prev_g0 = false;
++    int last_drawn_sel = -1;
++    int last_sec = -1;
++    clear_screen(C_BG);
++
++    for(;;) {
++        uint32_t elapsed = furi_get_tick() - t0;
++        if(elapsed >= WINDOW_MS) break;
++        int secs = (WINDOW_MS - elapsed + 999) / 1000;
++
++        bool now = g0_down(&g0);
++        if(now && !prev_g0) sel ^= 1; /* each press toggles highlight */
++        prev_g0 = now;
++
++        if(sel != last_drawn_sel || secs != last_sec) {
++            uint16_t c_fl = (sel == 0) ? C_ORANGE : C_DIM;
++            uint16_t c_br = (sel == 1) ? C_ORANGE : C_DIM;
++            draw_line(26, 18, "Boot:", C_WHITE, C_BG);
++            draw_line(26, 48, (sel == 0) ? "1= Flipper" : "1  Flipper", c_fl, C_BG);
++            draw_line(26, 72, (sel == 1) ? "2= Bruce" : "2  Bruce", c_br, C_BG);
++            char line[24];
++            snprintf(line, sizeof(line), "G0 picks.  %ds", secs);
++            draw_line(26, 104, line, C_CYAN, C_BG);
++            last_drawn_sel = sel;
++            last_sec = secs;
++        }
++        furi_delay_ms(20);
++    }
++
++    if(sel == 1 && other_valid) {
++        clear_screen(C_BG);
++        draw_line(26, 56, "Booting Bruce", C_ORANGE, C_BG);
++        ESP_LOGI(TAG, "switching to %s (%s)", other->label, desc.version);
++        if(esp_ota_set_boot_partition(other) == ESP_OK) {
++            furi_delay_ms(250);
++            esp_restart();
++        }
++    }
++    /* else: fall through, Flipper continues to boot. */
++    clear_screen(C_BG);
++}
+diff --git a/main/boot_picker.h b/main/boot_picker.h
+new file mode 100644
+index 0000000..477653f
+--- /dev/null
++++ b/main/boot_picker.h
+@@ -0,0 +1,3 @@
++#pragma once
++/** Show the dual-boot selector on the LCD at cold boot (see boot_picker.c). */
++void boot_picker_run(void);
+diff --git a/partitions_adv_dualboot_8mb.csv b/partitions_adv_dualboot_8mb.csv
+new file mode 100644
+index 0000000..dec5400
+--- /dev/null
++++ b/partitions_adv_dualboot_8mb.csv
+@@ -0,0 +1,12 @@
++# Cardputer ADV 8MB dual-boot (this Flipper port owns the table).
++#   ota_0 = Flipper port (default)   ota_1 = Bruce
++#   storage(fat)  = Flipper /ext      brucefs(spiffs) = Bruce LittleFS
++# Name,    Type, SubType, Offset,   Size,     Flags
++nvs,       data, nvs,     0x9000,   0x5000,
++otadata,   data, ota,     0xe000,   0x2000,
++phy_init,  data, phy,     0x10000,  0x1000,
++ota_0,     app,  ota_0,   0x20000,  0x340000,
++ota_1,     app,  ota_1,   0x360000, 0x3C0000,
++storage,   data, fat,     0x720000, 0x60000,
++spiffs,    data, spiffs,  0x780000, 0x70000,
++coredump,  data, coredump,0x7f0000, 0x10000,
+diff --git a/sdkconfig.defaults.m5stack_cardputer_adv.hydra b/sdkconfig.defaults.m5stack_cardputer_adv.hydra
+new file mode 100644
+index 0000000..0bbd23d
+--- /dev/null
++++ b/sdkconfig.defaults.m5stack_cardputer_adv.hydra
+@@ -0,0 +1,19 @@
++# Overlay: Cardputer ADV + PINGEQUA Hydra RF (CC1101+NRF24), no SD, no PSRAM.
++# Applied on top of sdkconfig.defaults.m5stack_cardputer_adv.
++# Fixes the ~328-byte internal-DRAM overflow by trimming WiFi/LWIP static buffers
++# (safe: this build has no PSRAM, these were sized for the PSRAM T-Embed).
++CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
++CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
++CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=8
++CONFIG_ESP_WIFI_TX_BUFFER_TYPE=1
++CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=16
++CONFIG_ESP_WIFI_MGMT_SBUF_NUM=16
++CONFIG_LWIP_TCP_SND_BUF_DEFAULT=2880
++CONFIG_LWIP_TCP_WND_DEFAULT=2880
++# Dual-boot with Bruce: ota_0 = Flipper, ota_1 = Bruce, small LittleFS/FAT for /ext.
++CONFIG_PARTITION_TABLE_CUSTOM=y
++CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_adv_dualboot_8mb.csv"
++CONFIG_PARTITION_TABLE_FILENAME="partitions_adv_dualboot_8mb.csv"
++# Move Bluedroid's env structs from static DRAM to heap -> frees the ~328 B of
++# internal DRAM the no-PSRAM ADV build was short, without dropping any feature.
++CONFIG_BT_BLE_DYNAMIC_ENV_MEMORY=y
