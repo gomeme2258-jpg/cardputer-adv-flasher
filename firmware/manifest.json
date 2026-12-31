@@ -6,13 +6,13 @@
   "full": {
     "file": "full.bin",
     "size": 6994752,
-    "sha256": "4c530fb61edc9b5d77bb0c5994275fadc5f5c15518329ab17e61362abf647438",
+    "sha256": "902f9065e9f7a3af92cc7853660e78c1c275afe133ebd097c40f6911be16eb45",
     "offset": 0
   },
   "flipper": {
     "file": "flipper.bin",
-    "size": 3163600,
-    "sha256": "67ff0451a6b3dcb543e822d458e205c52910aba89bfe9a187aceacb038ce18b4",
+    "size": 3163616,
+    "sha256": "b11d83fed953f50ee10e01961ecaf7c17ba53735350179a0d79530ec91a09d01",
     "offset": 131072
   },
   "bruce": {
