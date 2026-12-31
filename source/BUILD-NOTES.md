@@ -1,5 +1,14 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.13 — on-screen crash reporter (diagnostic)
+- The spam-start crash is a real-radio fault I cannot reproduce in the emulator (no BT radio).
+  So this build reads the panic core dump saved to flash and, on the next Flipper boot, prints
+  the crash on the LCD for 15 s: CRASH / PC=xxxxxxxx / T=<task> / a= b= c= (backtrace). Photograph
+  it and the exact faulting function can be decoded against the ELF. Shown once, then erased.
+- Normal boot is unaffected when there is no saved crash (verified in QEMU).
+- Keeps every prior fix (DIO flash for Bruce, BT default-off, trimmed controller, 8 KB spam
+  thread, memory pre-flight). Bruce unchanged (r8).
+
 ## v3.12 — Bluetooth spam reaches the run screen; crash on pressing OK (start)
 - With the radio now fitting, the spam run screen opens; pressing OK (start) crashed. The spam
   transmit thread ran on a 4 KB stack, too small for the ESP BLE GAP calls it makes each cycle
