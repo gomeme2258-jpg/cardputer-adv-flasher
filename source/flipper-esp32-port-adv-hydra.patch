@@ -168,11 +168,76 @@ index d4384d7..4d25b66 100644
  #define BLE_WALK_MAX_CHARS      32
  #define BLE_WALK_MAX_VALUE_LEN  128
 diff --git a/applications/main/ble_spam/scenes/scene_running.c b/applications/main/ble_spam/scenes/scene_running.c
-index 8be76e8..87f9e9d 100644
+index 8be76e8..432347b 100644
 --- a/applications/main/ble_spam/scenes/scene_running.c
 +++ b/applications/main/ble_spam/scenes/scene_running.c
-@@ -163,7 +163,19 @@ void ble_spam_scene_running_on_enter(void* context) {
+@@ -5,6 +5,9 @@
  
+ #include <esp_log.h>
+ #include <string.h>
++#include <freertos/FreeRTOS.h>
++#include <freertos/task.h>
++#include <esp_heap_caps.h>
+ 
+ #define TAG BLE_SPAM_LOG_TAG
+ 
+@@ -25,7 +28,15 @@ static const char* attack_short_names[] = {
+ static const uint32_t speed_steps[] = {50, 100, 150, 200, 300, 500};
+ #define SPEED_STEP_COUNT (sizeof(speed_steps) / sizeof(speed_steps[0]))
+ 
+-static FuriThread* s_spam_thread = NULL;
++/* The transmit task uses a stack reserved BEFORE the BLE radio starts, when the
++ * heap still has a big contiguous block. Starting the radio fragments the heap, so
++ * allocating the task stack afterwards (as a normal thread does) failed on the
++ * no-PSRAM ADV and FreeRTOS aborted (reboot). Static task = no alloc at start. */
++#define SPAM_STACK_BYTES 6144
++static StackType_t* s_spam_stack = NULL;
++static StaticTask_t* s_spam_tcb = NULL;
++static TaskHandle_t s_spam_task = NULL;
++static volatile bool s_spam_task_done = false;
+ 
+ static uint8_t build_next_payload(BleSpamApp* app, uint8_t* buf) {
+     uint8_t len = 0;
+@@ -120,7 +131,7 @@ static uint8_t build_next_payload(BleSpamApp* app, uint8_t* buf) {
+     return len;
+ }
+ 
+-static int32_t spam_thread_fn(void* arg) {
++static void spam_task_fn(void* arg) {
+     BleSpamApp* app = arg;
+     ESP_LOGI(TAG, "Spam thread started (attack=%d)", app->attack_type);
+ 
+@@ -149,7 +160,8 @@ static int32_t spam_thread_fn(void* arg) {
+ 
+     ble_spam_hal_stop_adv();
+     ESP_LOGI(TAG, "Spam thread stopped, %lu packets", (unsigned long)app->packet_count);
+-    return 0;
++    s_spam_task_done = true;
++    vTaskDelete(NULL);
+ }
+ 
+ void ble_spam_scene_running_on_enter(void* context) {
+@@ -161,9 +173,38 @@ void ble_spam_scene_running_on_enter(void* context) {
+     app->current_index = 0;
+     app->current_device[0] = '\0';
+ 
++    /* Reserve the transmit task's stack NOW, before the radio fragments the heap.
++     * If it can't be reserved, we never start the radio and show the reason. */
++    if(!s_spam_stack) s_spam_stack = heap_caps_malloc(SPAM_STACK_BYTES, MALLOC_CAP_INTERNAL);
++    if(!s_spam_tcb) s_spam_tcb = malloc(sizeof(StaticTask_t));
++    if(!s_spam_stack || !s_spam_tcb) {
++        ESP_LOGE(TAG, "could not reserve spam task stack");
++        if(s_spam_stack) { free(s_spam_stack); s_spam_stack = NULL; }
++        if(s_spam_tcb) { free(s_spam_tcb); s_spam_tcb = NULL; }
++        BleSpamRunningModel* m = view_get_model(app->view_running);
++        snprintf(m->attack_name, sizeof(m->attack_name), "Low memory");
++        snprintf(m->device_name, sizeof(m->device_name), "no task stack");
++        m->running = false;
++        view_commit_model(app->view_running, true);
++        view_dispatcher_switch_to_view(app->view_dispatcher, BleSpamViewRunning);
++        return;
++    }
++
      if(!ble_spam_hal_start()) {
          ESP_LOGE(TAG, "BLE HAL init failed");
 -        scene_manager_previous_scene(app->scene_manager);
@@ -192,15 +257,55 @@ index 8be76e8..87f9e9d 100644
          return;
      }
  
-@@ -189,7 +201,7 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
+@@ -187,18 +228,17 @@ bool ble_spam_scene_running_on_event(void* context, SceneManagerEvent event) {
+         if(event.event == BleSpamCustomEventToggle) {
+             if(!app->running) {
                  app->running = true;
-                 s_spam_thread = furi_thread_alloc();
-                 furi_thread_set_name(s_spam_thread, "BleSpam");
+-                s_spam_thread = furi_thread_alloc();
+-                furi_thread_set_name(s_spam_thread, "BleSpam");
 -                furi_thread_set_stack_size(s_spam_thread, 4096);
-+                furi_thread_set_stack_size(s_spam_thread, 8192);
-                 furi_thread_set_context(s_spam_thread, app);
-                 furi_thread_set_callback(s_spam_thread, spam_thread_fn);
-                 furi_thread_start(s_spam_thread);
+-                furi_thread_set_context(s_spam_thread, app);
+-                furi_thread_set_callback(s_spam_thread, spam_thread_fn);
+-                furi_thread_start(s_spam_thread);
++                s_spam_task_done = false;
++                /* Stack was reserved in on_enter; create the task with it. */
++                s_spam_task = xTaskCreateStaticPinnedToCore(
++                    spam_task_fn, "BleSpam", SPAM_STACK_BYTES / sizeof(StackType_t), app,
++                    5, s_spam_stack, s_spam_tcb, tskNO_AFFINITY);
+             } else {
+                 app->running = false;
+-                if(s_spam_thread) {
+-                    furi_thread_join(s_spam_thread);
+-                    furi_thread_free(s_spam_thread);
+-                    s_spam_thread = NULL;
++                if(s_spam_task) {
++                    for(int i = 0; i < 400 && !s_spam_task_done; i++) furi_delay_ms(5);
++                    furi_delay_ms(20); /* let the scheduler finish tearing it down */
++                    s_spam_task = NULL;
+                 }
+             }
+             consumed = true;
+@@ -237,12 +277,16 @@ void ble_spam_scene_running_on_exit(void* context) {
+ 
+     if(app->running) {
+         app->running = false;
+-        if(s_spam_thread) {
+-            furi_thread_join(s_spam_thread);
+-            furi_thread_free(s_spam_thread);
+-            s_spam_thread = NULL;
++        if(s_spam_task) {
++            for(int i = 0; i < 400 && !s_spam_task_done; i++) furi_delay_ms(5);
++            furi_delay_ms(20);
++            s_spam_task = NULL;
+         }
+     }
+ 
+     ble_spam_hal_stop();
++
++    /* Release the reserved transmit stack. */
++    if(s_spam_stack) { free(s_spam_stack); s_spam_stack = NULL; }
++    if(s_spam_tcb) { free(s_spam_tcb); s_spam_tcb = NULL; }
+ }
 diff --git a/applications/main/ble_spam/views/race_detector_view.h b/applications/main/ble_spam/views/race_detector_view.h
 index e9ed827..b72b55a 100644
 --- a/applications/main/ble_spam/views/race_detector_view.h

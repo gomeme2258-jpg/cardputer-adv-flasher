@@ -1,5 +1,17 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.14 — ROOT CAUSE of the spam-start crash fixed (decoded from the device)
+- The on-screen crash reporter gave PC=40375c75: panic_abort <- __assert_func <-
+  xTaskCreateStaticPinnedToCore, task "Bluetooth". The crash was NOT advertising: the spam
+  transmit THREAD could not allocate its stack. Starting the BLE radio fragments the heap, so
+  grabbing a contiguous 8 KB stack afterwards failed and FreeRTOS aborted (reboot). Bumping the
+  stack earlier had made it worse (bigger block to find).
+- Fix: reserve the transmit task's 6 KB stack in the run scene's on_enter, BEFORE the radio
+  starts (heap still unfragmented), and create the task as a FreeRTOS static task using that
+  buffer. Task creation can no longer fail -> no abort. If even that reservation fails, it shows
+  "Low memory / no task stack" instead of crashing.
+- Bruce unchanged (r8).
+
 ## v3.13 — on-screen crash reporter (diagnostic)
 - The spam-start crash is a real-radio fault I cannot reproduce in the emulator (no BT radio).
   So this build reads the panic core dump saved to flash and, on the next Flipper boot, prints
