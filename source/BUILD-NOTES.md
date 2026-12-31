@@ -1,5 +1,16 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.15 — spam runs with NO new task (the real fix) + version is now on screen
+- The crash (PC=40375c75 -> assert portVALID_STACK_MEM in xTaskCreateStaticPinnedToCore) is the
+  spam transmit thread's stack allocation failing after the radio fragments the heap. v3.14 tried
+  to pre-reserve that stack; this build removes the separate task ENTIRELY: the spam now advertises
+  one cycle per scene tick (80 ms) on the app's own thread, which already has a big stack. No task
+  is created while spamming, so that assert can no longer happen.
+- The boot screen now shows "fw r15", and the crash screen shows "CRASH r15", so the running
+  version is verifiable from a photo. (If a screen still shows r13, the new build is not flashed:
+  hard-refresh the site and full-install again.)
+- Bruce unchanged (r8).
+
 ## v3.14 — ROOT CAUSE of the spam-start crash fixed (decoded from the device)
 - The on-screen crash reporter gave PC=40375c75: panic_abort <- __assert_func <-
   xTaskCreateStaticPinnedToCore, task "Bluetooth". The crash was NOT advertising: the spam
