@@ -1,4 +1,19 @@
-# Cardputer ADV dual-boot v3.3 — FINAL BUILD: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
+# Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
+
+## v3.4 — hardware bug fixes (from on-device testing)
+- Flipper crash on opening an app: the board app-filter in fam_config.py keys off the
+  FLIPPER_BOARD env var, which is empty when the board arrives via CMake -D, so it never
+  ran and three apps shipped in the menu by accident. "Streaming" (DLNA/Cast/AirPlay)
+  allocates PSRAM the ADV does not have and panic-reboots the moment it is opened — this
+  was the crash that dropped back to the boot picker. "OTA Updater" would flash over Bruce
+  in ota_1. "wlan" wastes RAM. All three are now removed from the APPS list unconditionally.
+- Bruce "LittleFS is Full" red screen at boot: begin_storage() now remounts with
+  formatOnFail=true after a failed mount and logs "LittleFS: mounted=.. total=.. used=.. free=.."
+  over serial (115200), so a mount failure can never hard-stop boot on the full-screen error,
+  and the exact free-space numbers are visible for diagnosis.
+- Flipper app set on this port/ADV is Sub-GHz + Bad USB + Bluetooth(BLE) + Clock: the 2.63 MB
+  Flipper slot is 96% full, so NFC / Infrared / NRF24 do not fit as Flipper apps. All of them
+  (IR with your remotes, NFC/RFID via PN532, Sub-GHz, NRF24) run in Bruce, the fuller OS.
 
 ## Flash layout (8 MB)
 | Partition | Offset | Size | Content |

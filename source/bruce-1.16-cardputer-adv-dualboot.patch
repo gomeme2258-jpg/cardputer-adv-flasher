@@ -330,6 +330,33 @@
      _startupApps["WebUI"] = []() { startWebUi(!wifiConnecttoKnownNet()); };
  #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
      _startupApps["JS Interpreter"] = []() {
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -187,10 +187,22 @@
+  **  Config LittleFS and SD storage
+  *********************************************************************/
+ void begin_storage() {
+-    if (!setupLittleFS()) {
++    bool lfsOk = setupLittleFS(); // normal mount, keeps preloaded /BruceIR
++    if (!lfsOk) {
++        Serial.println("LittleFS mount failed; formatting and remounting");
+         LittleFS.format();
+-        setupLittleFS();
++        // formatOnFail=true: guarantees a working (empty) FS so boot never
++        // hard-stops on a "LittleFS is Full" screen when the partition can't
++        // be mounted (e.g. first boot after a dual-boot full install).
++        lfsOk = LittleFS.begin(true, "/littlefs", 3);
+     }
++    Serial.printf(
++        "LittleFS: mounted=%d total=%u used=%u free=%u\n",
++        (int)lfsOk,
++        (unsigned)LittleFS.totalBytes(),
++        (unsigned)LittleFS.usedBytes(),
++        (unsigned)(LittleFS.totalBytes() - LittleFS.usedBytes())
++    );
+     RAM_LOG("after LittleFS");
+     bool checkFS = setupSdCard();
+     bruceConfig.fromFile(checkFS);
 --- a/src/modules/rf/rf_jammer.cpp
 +++ b/src/modules/rf/rf_jammer.cpp
 @@ -441,11 +441,17 @@
@@ -429,6 +456,33 @@
  int find_pulse_index(const std::vector<int> &indexed_durations, int duration);
  uint64_t crc64_ecma(const std::vector<int> &data);
  
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -187,10 +187,22 @@
+  **  Config LittleFS and SD storage
+  *********************************************************************/
+ void begin_storage() {
+-    if (!setupLittleFS()) {
++    bool lfsOk = setupLittleFS(); // normal mount, keeps preloaded /BruceIR
++    if (!lfsOk) {
++        Serial.println("LittleFS mount failed; formatting and remounting");
+         LittleFS.format();
+-        setupLittleFS();
++        // formatOnFail=true: guarantees a working (empty) FS so boot never
++        // hard-stops on a "LittleFS is Full" screen when the partition can't
++        // be mounted (e.g. first boot after a dual-boot full install).
++        lfsOk = LittleFS.begin(true, "/littlefs", 3);
+     }
++    Serial.printf(
++        "LittleFS: mounted=%d total=%u used=%u free=%u\n",
++        (int)lfsOk,
++        (unsigned)LittleFS.totalBytes(),
++        (unsigned)LittleFS.usedBytes(),
++        (unsigned)(LittleFS.totalBytes() - LittleFS.usedBytes())
++    );
+     RAM_LOG("after LittleFS");
+     bool checkFS = setupSdCard();
+     bruceConfig.fromFile(checkFS);
 --- a/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
 +++ b/boards/m5stack-cardputer/m5stack-cardputer-adv-dualboot.ini
 @@ -0,0 +1,46 @@

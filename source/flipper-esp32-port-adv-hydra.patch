@@ -541,10 +541,27 @@ index 589e67c..6455940 100644
 +    return false;
 +}
 diff --git a/fam_config.py b/fam_config.py
-index 030cfb2..eeef889 100644
+index 030cfb2..3c0e2f2 100644
 --- a/fam_config.py
 +++ b/fam_config.py
-@@ -149,6 +149,17 @@ if _board in _boards_without_nrf24:
+@@ -52,10 +52,13 @@ APPS = [
+     # not useful on the T-Embed hardware. Re-add here to build the app again.
+     # "lfrfid" (125 kHz RFID) disabled: no currently supported board has the
+     # LF-RFID hardware. Re-add here to build the app again.
+-    "wlan",
++    # "wlan" / "ota_updater" / "streaming" are REMOVED here unconditionally for this
++    # ADV dual-boot tree. The board-conditional filter below keys off FLIPPER_BOARD,
++    # which is empty when the board comes in via CMake -D, so it never ran and these
++    # shipped by accident: "streaming" allocates PSRAM the ADV lacks and crashes on
++    # open; "ota_updater" would flash over Bruce in ota_1; "wlan" wastes RAM (Bruce
++    # has the WiFi tools). Keep "wifi" (the connectivity service used by esp_now etc.).
+     "wifi",
+-    "ota_updater",
+-    "streaming",
+     "nrf24",
+     "ble_spam",
+     "js_app",
+@@ -149,6 +152,17 @@ if _board in _boards_without_nrf24:
  
  if _board in _boards_without_wolf3d:
      APPS = [a for a in APPS if a != "wolf3d"]
