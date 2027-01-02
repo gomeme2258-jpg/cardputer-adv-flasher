@@ -1,5 +1,14 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.21 — Bluetooth (ble_spam) added back to Flipper; nothing else changed
+- Per request, restored the Bluetooth app to the Flipper menu. Menu is now Bluetooth + Sub-GHz.
+  Nothing else touched. Bluetooth keeps our working code (continuous advertising, memory pre-flight,
+  runs on the app tick so no task-creation crash, TX indicator).
+- Verified in QEMU: Bluetooth opens and runs stably (heap ~100 KB free, no crash). Actual RF
+  transmit / phone popups can only be confirmed on the device; if popups are weak, Bruce's NimBLE
+  spam remains the stronger path. Use nRF Connect to confirm the adverts go out.
+- Boot/crash screens show r21. Bruce unchanged (r8).
+
 ## v3.20 — Flipper is now Sub-GHz only; BLE spam moves to Bruce
 - Removed Bluetooth (ble_spam) from the Flipper menu. The ESP32 port's BLE spam uses Bluedroid and
   would not reliably produce phone popups; Bruce's BLE spam (NimBLE, proven on this chip) is the
