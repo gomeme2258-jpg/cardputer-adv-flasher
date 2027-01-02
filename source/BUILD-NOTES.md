@@ -1,5 +1,10 @@
 # Cardputer ADV dual-boot v3.4: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra RF, IR preloaded
 
+## v3.22 — Flipper = Bad USB + Sub-GHz (Bluetooth removed)
+- Clarified: "bad ble" meant Bad USB. Removed Bluetooth (ble_spam) from the Flipper menu and
+  restored Bad USB. Menu is now Bad USB + Sub-GHz. BLE spam stays on Bruce (NimBLE).
+- Nothing else changed. Boot/crash screens show r22. Bruce unchanged (r8).
+
 ## v3.21 — Bluetooth (ble_spam) added back to Flipper; nothing else changed
 - Per request, restored the Bluetooth app to the Flipper menu. Menu is now Bluetooth + Sub-GHz.
   Nothing else touched. Bluetooth keeps our working code (continuous advertising, memory pre-flight,

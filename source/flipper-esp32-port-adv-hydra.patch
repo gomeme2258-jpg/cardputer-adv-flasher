@@ -1044,7 +1044,7 @@ index 589e67c..6455940 100644
 +    return false;
 +}
 diff --git a/fam_config.py b/fam_config.py
-index 030cfb2..3ba45d9 100644
+index 030cfb2..0c87f38 100644
 --- a/fam_config.py
 +++ b/fam_config.py
 @@ -52,10 +52,13 @@ APPS = [
@@ -1096,9 +1096,9 @@ index 030cfb2..3ba45d9 100644
 +#    this layout is Bruce: it would silently replace Bruce. Never ship it here.
 +_boards_adv_dualboot = {"m5stack_cardputer_adv"}
 +if _board in _boards_adv_dualboot:
-+    # ADV dual-boot: Flipper keeps only Sub-GHz. BLE spam lives on Bruce (NimBLE,
-+    # proven on this chip), so drop Bluetooth (ble_spam) here too, plus Infrared,
-+    # Clock, Bad USB and the attack/scripting apps.
++    # ADV dual-boot: Flipper keeps Bad USB + Sub-GHz. BLE spam lives on Bruce
++    # (NimBLE, proven on this chip), so drop Bluetooth (ble_spam) here, plus
++    # Infrared, Clock and the attack/scripting apps.
 +    APPS = [
 +        a
 +        for a in APPS
@@ -1109,7 +1109,7 @@ index 030cfb2..3ba45d9 100644
 +            "ota_updater",
 +            "infrared",
 +            "clock",
-+            "bad_usb",
++            "ble_spam",
 +        )
 +    ]
  # (wolf3d und doom stehen nicht in APPS — externer FAP-Pfad. Block bleibt für Klarheit.)
@@ -1266,7 +1266,7 @@ index bc9158a..af02154 100644
 +#endif
 diff --git a/main/boot_picker.c b/main/boot_picker.c
 new file mode 100644
-index 0000000..59937d7
+index 0000000..6d1583f
 --- /dev/null
 +++ b/main/boot_picker.c
 @@ -0,0 +1,425 @@
@@ -1315,7 +1315,7 @@ index 0000000..59937d7
 +#define WINDOW_MS 3500
 +#include <esp_core_dump.h>
 +#define TAG "BootPicker"
-+#define FW_REV "r21"
++#define FW_REV "r22"
 +
 +/* Minimal 5x7 font: only the glyphs this screen prints. Column-major, LSB=top. */
 +typedef struct {

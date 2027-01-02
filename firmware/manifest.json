@@ -1,19 +1,19 @@
 {
   "name": "Cardputer ADV dual-boot: Flipper (ota_0) + Bruce (ota_1), no SD, Hydra CC1101+NRF24, IR remotes preloaded",
-  "version": "3.21-adv-dualboot",
+  "version": "3.22-adv-dualboot",
   "channel": "final",
   "built": "2027-01-02",
   "chip": "ESP32-S3",
   "full": {
     "file": "full.bin",
     "size": 8388608,
-    "sha256": "d0580397648dd019722758ad1ea8f4055a4c4861710be74c02ea8fd0ce783f76",
+    "sha256": "1e666ce27a49d31cf71d29877a109faaf2d722c1f594d7404f54f56c8d6d2f9b",
     "offset": 0
   },
   "flipper": {
     "file": "flipper.bin",
-    "size": 2495600,
-    "sha256": "4aed504fab2a6d2817bf6d2484aad0861f567ba18046d7faf3608c0bf9bc7aa8",
+    "size": 2474784,
+    "sha256": "3c947c2f41649adb19279c741a9c52a0c665437997f5a8750b1098c564610c0c",
     "offset": 131072
   },
   "bruce": {
